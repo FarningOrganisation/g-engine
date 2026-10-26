@@ -3191,7 +3191,7 @@ class ImGuiEditorTests(unittest.TestCase):
         )
         self.assertEqual(
             button.call_args_list[3].args[0],
-            icons_fontawesome_6.ICON_FA_ARROW_POINTER,
+            icons_fontawesome_6.ICON_FA_BORDER_ALL,
         )
         self.assertEqual(
             same_line.call_args_list,

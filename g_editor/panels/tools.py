@@ -201,7 +201,7 @@ class ToolsPanel(EditorPanel):
                 imgui.same_line()
         for icon, identifier, tooltip, tool in (
             (
-                icons_fontawesome_6.ICON_FA_ARROW_POINTER,
+                icons_fontawesome_6.ICON_FA_BORDER_ALL,
                 "tile-select",
                 "Rectangle Select (Q)\nDrag to select placed tiles",
                 "select",
