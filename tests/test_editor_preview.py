@@ -46,6 +46,7 @@ from g_editor.application import (
     _MacSaveDialog,
     _ConsoleBuffer,
     _TeeStream,
+    _set_editor_icon,
     run_editor,
 )
 from g_editor.prefab import PrefabDocument
@@ -283,6 +284,14 @@ class ImGuiEditorTests(unittest.TestCase):
         project_temporary = getattr(self, "_project_temporary", None)
         if project_temporary is not None:
             project_temporary.cleanup()
+
+    def test_editor_sets_application_icon_to_glyph_asset(self) -> None:
+        with patch.object(self.editor.window, "set_icon") as set_icon:
+            _set_editor_icon(self.editor.window)
+
+            set_icon.assert_called_once()
+            icon = set_icon.call_args.args[0]
+            self.assertEqual((icon.width, icon.height), (128, 128))
 
     def test_queued_draw_after_close_is_ignored(self) -> None:
         self.editor._close()

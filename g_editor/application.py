@@ -121,6 +121,18 @@ from .ui import (
     icon_button,
 )
 
+_EDITOR_ICON = (
+    Path(__file__).resolve().parent
+    / "assets"
+    / "brand"
+    / "g-editor.png"
+)
+
+
+def _set_editor_icon(window: pyglet.window.Window) -> None:
+    window.set_icon(pyglet.image.load(str(_EDITOR_ICON)))
+
+
 __all__ = [
     "ImGuiEditor",
     "main",
@@ -1266,6 +1278,7 @@ class ImGuiEditor(
             visible=visible and not start_hidden,
             file_drops=True,
         )
+        _set_editor_icon(self.window)
         self._closed = False
         self._script_reload_error: str | None = None
         self.window.push_handlers(self)
