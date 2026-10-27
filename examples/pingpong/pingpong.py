@@ -122,6 +122,9 @@ player2_score_renderer = player2_score_text.require_component(TextRenderer)
 game_over_renderer.opacity = 0
 restart_renderer.opacity = 0
 
+game.add_circle
+
+
 
 @ball.on_collision
 def bounce_from_paddle(contact: g.CollisionContact) -> None:

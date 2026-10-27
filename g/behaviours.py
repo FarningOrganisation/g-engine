@@ -9,7 +9,7 @@ from .math import Vec2
 from .resources import Color
 
 if TYPE_CHECKING:
-    from .components import BehaviourRunner, Component
+    from .components import BehaviourRunner, Component, Renderer
     from .nodes import GameObject
 
 
@@ -634,7 +634,7 @@ class AnimationBuilder:
 
 
 class AnimationGroupHandle:
-    """Control and inspect animations started together on multiple objects."""
+    """Control and inspect animations started together on multiple targets."""
 
     def __init__(
         self,
@@ -738,35 +738,57 @@ class AnimationGroupHandle:
 
 
 class AnimationGroupBuilder:
-    """Build identical animation steps for multiple game objects."""
+    """Build identical animation steps for game objects or renderers."""
 
     def __init__(
         self,
-        game_objects: tuple[GameObject, ...],
+        targets: tuple[GameObject | Renderer, ...],
     ) -> None:
-        """Initialize builders for unique, live game objects."""
-        if not game_objects:
+        """Initialize builders for unique targets on live game objects."""
+        from .components import Renderer
+        from .nodes import GameObject
+
+        if not targets:
             raise ValueError("animate_together requires at least one object")
+        if len({id(target) for target in targets}) != len(targets):
+            raise ValueError("animate_together targets must be unique")
+        if any(
+            not isinstance(target, GameObject | Renderer)
+            for target in targets
+        ):
+            raise TypeError(
+                "animate_together targets must be game objects or renderers"
+            )
+        game_object_list: list[GameObject] = []
+        for target in targets:
+            game_object = (
+                target if isinstance(target, GameObject) else target.owner
+            )
+            if game_object is None:
+                raise ValueError(
+                    "animate_together cannot target an unattached renderer"
+                )
+            if game_object.is_deleted:
+                raise ValueError(
+                    "animate_together cannot target a deleted object"
+                )
+            game_object_list.append(game_object)
+        game_objects = tuple(game_object_list)
         if len({id(game_object) for game_object in game_objects}) != len(
             game_objects
         ):
-            raise ValueError("animate_together objects must be unique")
-        deleted = next(
-            (
-                game_object
-                for game_object in game_objects
-                if game_object.is_deleted
-            ),
-            None,
-        )
-        if deleted is not None:
             raise ValueError(
-                "animate_together cannot target a deleted object"
+                "animate_together targets must belong to unique game objects"
             )
         self._game_objects = game_objects
         self._builders = tuple(
-            AnimationBuilder(game_object)
-            for game_object in game_objects
+            AnimationBuilder(
+                game_object,
+                target if isinstance(target, Renderer) else None,
+            )
+            for target, game_object in zip(
+                targets, game_objects, strict=True
+            )
         )
 
     def to(
@@ -848,16 +870,17 @@ class AnimationGroupBuilder:
 
 
 def animate_together(
-    *game_objects: GameObject,
+    *targets: GameObject | Renderer,
 ) -> AnimationGroupBuilder:
-    """Create one fluent animation builder for multiple game objects."""
+    """Create one fluent animation builder for game objects or renderers."""
     from .nodes import GameObject
+    from .components import Renderer
 
     if any(
-        not isinstance(game_object, GameObject)
-        for game_object in game_objects
+        not isinstance(target, GameObject | Renderer)
+        for target in targets
     ):
         raise TypeError(
-            "animate_together targets must be game objects"
+            "animate_together targets must be game objects or renderers"
         )
-    return AnimationGroupBuilder(game_objects)
+    return AnimationGroupBuilder(targets)

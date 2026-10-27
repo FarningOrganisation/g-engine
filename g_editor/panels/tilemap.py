@@ -58,14 +58,16 @@ class TilemapPanel(EditorPanel):
                 tileset_record = {}
                 active_id = "new"
             imgui.same_line()
+            image_collection_target = AssetPickerTarget(
+                "image-collection-new",
+                "Image Tile",
+                "image",
+            )
+            self._asset_field_targets[
+                image_collection_target.field_id
+            ] = image_collection_target
             if imgui.button("Add Image Collection"):
-                self._toggle_asset_picker(
-                    AssetPickerTarget(
-                        "image-collection-new",
-                        "Image Tile",
-                        "image",
-                    )
-                )
+                self._toggle_asset_picker(image_collection_target)
             imgui.same_line()
             if imgui.button("Add Color Palette"):
                 tileset_record = self.state.add_color_tileset()

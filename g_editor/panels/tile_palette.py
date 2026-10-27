@@ -540,19 +540,21 @@ class TilePalettePanel(EditorPanel):
                     f"({self.state.palette_selection_size[0]} x "
                     f"{self.state.palette_selection_size[1]})"
                 )
+        add_image_target = AssetPickerTarget(
+            f"image-collection-add:{identifier}",
+            "Image Tile",
+            "image",
+        )
+        self._asset_field_targets[
+            add_image_target.field_id
+        ] = add_image_target
         if icon_button(
                 icons_fontawesome_6.ICON_FA_PLUS,
                 "add-image-tile",
                 "Add Image Tile\nChoose an image from Assets",
                 size=imgui.ImVec2(34, 30),
         ):
-                self._toggle_asset_picker(
-                    AssetPickerTarget(
-                        f"image-collection-add:{identifier}",
-                        "Image Tile",
-                        "image",
-                    )
-                )
+                self._toggle_asset_picker(add_image_target)
         elif preview_local is None and committed_local:
             imgui.text(
                 f"Selected {len(selected_local)} color tiles "

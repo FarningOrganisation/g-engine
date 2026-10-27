@@ -11,6 +11,7 @@ from pyglet.math import Mat4
 from g import (
     ColorTileSet,
     Game,
+    GameObject,
     Image,
     ImageCollectionTileSet,
     ObjectLayer,
@@ -74,6 +75,51 @@ class TileMapTests(unittest.TestCase):
         ground.set_tile(1, 2, None)
         self.assertIsNone(ground.tile_at(1, 2))
         self.assertEqual(len(ground.chunks), 1)
+
+    def test_game_object_queries_tile_by_world_position(self) -> None:
+        ground = self.scene.layers.add_tile(
+            "Ground",
+            self.tileset,
+            cell_width=16,
+            cell_height=24,
+            offset=(8, 12),
+        )
+        definition = self.tileset.define(
+            5,
+            name="wall",
+            tags={"solid"},
+            properties={"damage": 2},
+            collision=TileCollision(),
+        )
+        ground.set_tile(2, 3, 5)
+        ground.set_tile(1, 0, 2)
+        player = self.scene.add(GameObject(40, 84))
+
+        self.assertEqual(player.tile_at(ground), TileCell(5))
+        self.assertEqual(player.tile_at("Ground"), TileCell(5))
+        self.assertEqual(
+            player.tile_definition_at(ground),
+            definition,
+        )
+        named_definition = player.tile_definition_at("Ground")
+        assert named_definition is not None
+        self.assertEqual(named_definition.name, "wall")
+        self.assertEqual(
+            player.tile_at(ground, position=(24, 24)),
+            TileCell(2),
+        )
+        target_definition = player.tile_definition_at(
+            ground,
+            position=(24, 24),
+        )
+        assert target_definition is not None
+        self.assertEqual(target_definition.tile_id, 2)
+        self.assertIsNone(player.tile_at(ground, position=(8, 12)))
+        self.assertIsNone(
+            player.tile_definition_at(ground, position=(8, 12))
+        )
+        with self.assertRaisesRegex(ValueError, "not a tile layer"):
+            player.tile_at("Default")
 
     def test_tileset_has_typed_and_custom_properties(self) -> None:
         animation = TileAnimation(

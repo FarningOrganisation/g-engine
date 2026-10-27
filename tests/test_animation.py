@@ -8,6 +8,7 @@ from g import (
     Game,
     RectRenderer,
     ShapeStyle,
+    TextRenderer,
     Vec2,
     Wait,
     animate_together,
@@ -224,6 +225,63 @@ class AnimationTests(unittest.TestCase):
         self.assertFalse(self.obj.is_animating)
         self.assertFalse(other.is_animating)
 
+    def test_animate_together_updates_renderer_components(self) -> None:
+        other = self.game.add(
+            create_rect(20, 0, 10, 10, (255, 255, 255))
+        )
+        renderer = self.obj.require_component(RectRenderer)
+        other_renderer = other.require_component(RectRenderer)
+
+        handle = animate_together(renderer, other_renderer).to(
+            1,
+            opacity=0,
+        ).start()
+
+        self.game._update(0.5)
+        self.assertEqual((renderer.opacity, other_renderer.opacity), (128, 128))
+        self.assertTrue(handle.running)
+        self.game._update(0.5)
+        self.assertTrue(handle.completed)
+
+    def test_animate_together_updates_text_renderer_components(self) -> None:
+        first = self.game.add_text(20, 20, "Stage")
+        second = self.game.add_text(40, 20, "Instructions")
+        stage_text = first.require_component(TextRenderer)
+        instruction_text = second.require_component(TextRenderer)
+
+        handle = animate_together(stage_text, instruction_text).to(
+            0.7,
+            opacity=0,
+        ).start()
+
+        self.game._update(0.35)
+        self.assertEqual((stage_text.opacity, instruction_text.opacity), (128, 128))
+        self.assertTrue(handle.running)
+        self.game._update(0.35)
+        self.assertEqual((stage_text.opacity, instruction_text.opacity), (0, 0))
+        self.assertTrue(handle.completed)
+
+    def test_animate_together_can_mix_objects_and_renderers(self) -> None:
+        other = self.game.add(
+            create_rect(20, 0, 10, 10, (255, 255, 255))
+        )
+        renderer = other.require_component(RectRenderer)
+
+        handle = animate_together(self.obj, renderer).to(
+            1,
+            opacity=0,
+        ).start()
+
+        self.game._update(0.5)
+        self.assertEqual(
+            (
+                self.obj.require_component(RectRenderer).opacity,
+                renderer.opacity,
+            ),
+            (128, 128),
+        )
+        self.assertTrue(handle.running)
+
     def test_animation_group_handle_controls_every_object(self) -> None:
         other = self.game.add(GameObject())
         handle = animate_together(self.obj, other).to(
@@ -274,11 +332,17 @@ class AnimationTests(unittest.TestCase):
             animate_together(self.obj, self.obj)
         with self.assertRaisesRegex(TypeError, "game objects"):
             animate_together(self.obj, object())  # type: ignore[arg-type]
+        with self.assertRaisesRegex(ValueError, "unattached renderer"):
+            animate_together(self.obj, RectRenderer(10, 10))
 
         other = self.game.add(GameObject())
         other.delete()
         with self.assertRaisesRegex(ValueError, "deleted"):
             animate_together(self.obj, other)
+
+        renderer = self.obj.require_component(RectRenderer)
+        with self.assertRaisesRegex(ValueError, "unique game objects"):
+            animate_together(self.obj, renderer)
 
     def test_animation_interpolates_vec2_position(self) -> None:
         self.obj.position = Vec2(10, 20)
@@ -337,9 +401,9 @@ class AnimationTests(unittest.TestCase):
         shape = self.game.add_rect(
             50,
             50,
+            20,
+            20,
             (255, 255, 255),
-            20,
-            20,
             style=ShapeStyle(
                 fill=(0, 0, 0),
                 outline=(100, 100, 100),

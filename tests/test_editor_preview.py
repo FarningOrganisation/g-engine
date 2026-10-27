@@ -4019,6 +4019,23 @@ class ImGuiEditorTests(unittest.TestCase):
         self.assertEqual(collection["tile_count"], 2)
         self.assertEqual(len(collection["images"]), 2)  # type: ignore[arg-type]
 
+    def test_image_collection_creation_picker_stays_active(self) -> None:
+        self.editor.state.add_tile_layer("Items")
+        create_target = _AssetPickerTarget(
+            "image-collection-new",
+            "Image Tile",
+            "image",
+        )
+        self.editor._asset_picker = create_target
+
+        self.editor.on_draw()
+
+        self.assertIs(self.editor._asset_picker, create_target)
+        self.assertIn(
+            create_target.field_id,
+            self.editor._asset_field_targets,
+        )
+
     def test_asset_picker_assigns_and_clears_project_fonts(self) -> None:
         font_path = (
             self.editor.state.asset_root
@@ -4815,6 +4832,26 @@ class ImGuiEditorTests(unittest.TestCase):
                 self.assertEqual(value, properties)
                 self.assertIsNotNone(self.editor.state.error)
             self.editor.state.error = None
+
+    def test_json_properties_commits_key_rename_when_editing_ends(self) -> None:
+        original = TextField.draw
+
+        def rename(field, value):
+            if field.identifier == 'json-key:test-json:"first"':
+                return FieldResult(False, "renamed")
+            return original(field, value)
+
+        with (
+            patch.object(TextField, "draw", rename),
+            patch(
+                "g_editor.panels.inspector.imgui.is_item_deactivated_after_edit",
+                return_value=True,
+            ),
+        ):
+            changed, value = self._draw_test_json_properties({"first": 2})
+
+        self.assertTrue(changed)
+        self.assertEqual(value, {"renamed": 2})
 
     def test_json_properties_type_selection_preserves_scalar_types(self) -> None:
         from g_editor.ui import ChoiceField

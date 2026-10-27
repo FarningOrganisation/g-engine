@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     from .scripts import PlatformerMotor, TopDownMotor
     from .scene import ObjectLayer, Scene
     from .shader import Shader
-    from .tilemap import TileContact, TileLayer
+    from .tilemap import TileCell, TileContact, TileDefinition, TileLayer
 
 
 ComponentType = TypeVar("ComponentType", bound="Component")
@@ -834,6 +834,76 @@ class GameObject(Node):
         if self.layer is None:
             raise LookupError(f"GameObject {self.name!r} does not belong to an object layer")
         return self.layer
+
+    def tile_at(
+        self,
+        layer: str | TileLayer,
+        position: Vec2 | tuple[float, float] | None = None,
+    ) -> TileCell | None:
+        """Return the tile under this object or a world-space position.
+
+        Args:
+            layer: Tile layer instance, name, or ID in this object's scene.
+            position: Optional world-space position; defaults to this object's
+                world position.
+
+        Raises:
+            LookupError: If this object is not attached to a scene.
+            TypeError: If ``layer`` is not a layer name, ID, or layer instance.
+            ValueError: If the resolved layer is not a tile layer or belongs
+                to another scene.
+            KeyError: If a layer name or ID does not exist.
+        """
+        resolved_layer, column, row = self._tile_layer_coordinates(
+            layer,
+            position,
+        )
+        return resolved_layer.tile_at(column, row)
+
+    def tile_definition_at(
+        self,
+        layer: str | TileLayer,
+        position: Vec2 | tuple[float, float] | None = None,
+    ) -> TileDefinition | None:
+        """Return metadata for the tile under this object or a world position.
+
+        Args:
+            layer: Tile layer instance, name, or ID in this object's scene.
+            position: Optional world-space position; defaults to this object's
+                world position.
+
+        Raises:
+            LookupError: If this object is not attached to a scene.
+            TypeError: If ``layer`` is not a layer name, ID, or layer instance.
+            ValueError: If the resolved layer is not a tile layer or belongs
+                to another scene.
+            KeyError: If a layer name or ID does not exist.
+        """
+        resolved_layer, column, row = self._tile_layer_coordinates(
+            layer,
+            position,
+        )
+        return resolved_layer.definition_at(column, row)
+
+    def _tile_layer_coordinates(
+        self,
+        layer: str | TileLayer,
+        position: Vec2 | tuple[float, float] | None,
+    ) -> tuple[TileLayer, int, int]:
+        from .tilemap import TileLayer
+
+        scene = self.require_scene()
+        resolved_layer = scene.layers.resolve(layer)
+        if not isinstance(resolved_layer, TileLayer):
+            raise ValueError(
+                f"scene layer {resolved_layer.name!r} is not a tile layer"
+            )
+        world_position = self.world_position if position is None else Vec2(*position)
+        column, row = resolved_layer.world_to_cell(
+            world_position.x,
+            world_position.y,
+        )
+        return resolved_layer, column, row
 
     def add_child(self, child: Node) -> Node:
         """Add a child and prepare its subtree if this object is in a scene."""

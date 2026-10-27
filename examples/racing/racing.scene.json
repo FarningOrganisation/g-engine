@@ -31394,11 +31394,16 @@
           "height": 1080,
           "visible": true,
           "enabled": true,
-          "z_index": 0,
+          "z_index": 5,
           "min_width": 0,
           "min_height": 0,
           "grow": 0,
-          "margin": [0, 0, 0, 0],
+          "margin": [
+            0,
+            0,
+            0,
+            0
+          ],
           "offset_x": 0,
           "offset_y": 0,
           "scale_x": 1,
@@ -31406,7 +31411,12 @@
           "opacity": 255,
           "focusable": false,
           "type": "panel",
-          "color": [8, 12, 20, 205],
+          "color": [
+            8,
+            12,
+            20,
+            205
+          ],
           "children": [
             {
               "id": "pause-center",
@@ -31417,11 +31427,16 @@
               "height": 1080,
               "visible": true,
               "enabled": true,
-              "z_index": 1,
+              "z_index": 4,
               "min_width": 0,
               "min_height": 0,
               "grow": 0,
-              "margin": [0, 0, 0, 0],
+              "margin": [
+                0,
+                0,
+                0,
+                0
+              ],
               "offset_x": 0,
               "offset_y": 0,
               "scale_x": 1,
@@ -31431,7 +31446,12 @@
               "type": "anchor",
               "horizontal": "center",
               "vertical": "center",
-              "anchor_margin": [0, 0, 0, 0],
+              "anchor_margin": [
+                0,
+                0,
+                0,
+                0
+              ],
               "children": [
                 {
                   "id": "pause-layout",
@@ -31442,11 +31462,16 @@
                   "height": 280,
                   "visible": true,
                   "enabled": true,
-                  "z_index": 0,
+                  "z_index": 3,
                   "min_width": 0,
                   "min_height": 0,
                   "grow": 0,
-                  "margin": [0, 0, 0, 0],
+                  "margin": [
+                    0,
+                    0,
+                    0,
+                    0
+                  ],
                   "offset_x": 0,
                   "offset_y": 0,
                   "scale_x": 1,
@@ -31456,7 +31481,12 @@
                   "type": "vbox",
                   "spacing": 18,
                   "alignment": "center",
-                  "padding": [24, 24, 24, 24],
+                  "padding": [
+                    24,
+                    24,
+                    24,
+                    24
+                  ],
                   "children": [
                     {
                       "id": "pause-title",
@@ -31467,11 +31497,16 @@
                       "height": 72,
                       "visible": true,
                       "enabled": true,
-                      "z_index": 0,
+                      "z_index": 2,
                       "min_width": 0,
                       "min_height": 0,
                       "grow": 0,
-                      "margin": [0, 0, 0, 0],
+                      "margin": [
+                        0,
+                        0,
+                        0,
+                        0
+                      ],
                       "offset_x": 0,
                       "offset_y": 0,
                       "scale_x": 1,
@@ -31482,7 +31517,12 @@
                       "text": "Race Paused",
                       "font": null,
                       "font_size": 46,
-                      "color": [255, 255, 255, 255],
+                      "color": [
+                        255,
+                        255,
+                        255,
+                        255
+                      ],
                       "align": "center",
                       "multiline": false
                     },
@@ -31495,11 +31535,16 @@
                       "height": 48,
                       "visible": true,
                       "enabled": true,
-                      "z_index": 0,
+                      "z_index": 1,
                       "min_width": 0,
                       "min_height": 0,
                       "grow": 0,
-                      "margin": [0, 0, 0, 0],
+                      "margin": [
+                        0,
+                        0,
+                        0,
+                        0
+                      ],
                       "offset_x": 0,
                       "offset_y": 0,
                       "scale_x": 1,
@@ -31508,11 +31553,36 @@
                       "focusable": true,
                       "type": "button",
                       "text": "Resume",
-                      "background": [55, 65, 85, 255],
-                      "hover": [75, 90, 120, 255],
-                      "pressed": [35, 42, 58, 255],
-                      "disabled": [65, 65, 65, 255],
-                      "text_color": [255, 255, 255, 255],
+                      "background": [
+                        55,
+                        65,
+                        85,
+                        255
+                      ],
+                      "hover": [
+                        75,
+                        90,
+                        120,
+                        255
+                      ],
+                      "pressed": [
+                        35,
+                        42,
+                        58,
+                        255
+                      ],
+                      "disabled": [
+                        65,
+                        65,
+                        65,
+                        255
+                      ],
+                      "text_color": [
+                        255,
+                        255,
+                        255,
+                        255
+                      ],
                       "font": null,
                       "font_size": 18
                     },
@@ -31529,7 +31599,12 @@
                       "min_width": 0,
                       "min_height": 0,
                       "grow": 0,
-                      "margin": [0, 0, 0, 0],
+                      "margin": [
+                        0,
+                        0,
+                        0,
+                        0
+                      ],
                       "offset_x": 0,
                       "offset_y": 0,
                       "scale_x": 1,
@@ -31538,11 +31613,36 @@
                       "focusable": true,
                       "type": "button",
                       "text": "Return to Main Menu",
-                      "background": [105, 50, 55, 255],
-                      "hover": [135, 65, 70, 255],
-                      "pressed": [75, 35, 40, 255],
-                      "disabled": [65, 65, 65, 255],
-                      "text_color": [255, 255, 255, 255],
+                      "background": [
+                        105,
+                        50,
+                        55,
+                        255
+                      ],
+                      "hover": [
+                        135,
+                        65,
+                        70,
+                        255
+                      ],
+                      "pressed": [
+                        75,
+                        35,
+                        40,
+                        255
+                      ],
+                      "disabled": [
+                        65,
+                        65,
+                        65,
+                        255
+                      ],
+                      "text_color": [
+                        255,
+                        255,
+                        255,
+                        255
+                      ],
                       "font": null,
                       "font_size": 18
                     }

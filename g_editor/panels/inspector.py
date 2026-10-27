@@ -2988,7 +2988,11 @@ class InspectorPanel(EditorPanel):
         if not imgui.begin_popup(popup_id):
             return False
         removed = False
-        if issubclass(scene_types.component_type_for_name(component_type), Script):
+        codec = scene_types.component_codec_for_name(component_type)
+        if (
+            not codec.builtin
+            and issubclass(codec.value_type, Script)
+        ):
             if imgui.menu_item("Open Script in VS Code", "", False)[0]:
                 self._open_component_script(component_type)
             imgui.separator()
@@ -3210,7 +3214,11 @@ class InspectorPanel(EditorPanel):
                         f"##key-{identifier}", key_buffer, submit_on_enter=True,
                     ).draw(draft)
                     self._json_buffers[key_buffer] = result.value
-                    if result.changed and result.value != key:
+                    key_committed = (
+                        result.changed
+                        or imgui.is_item_deactivated_after_edit()
+                    )
+                    if key_committed and result.value != key:
                         if not result.value.strip():
                             self.state.error = "Property key must not be empty"
                         elif result.value in value:

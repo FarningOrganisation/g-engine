@@ -20,8 +20,8 @@ object animation replaces the previous object animation; GUI widgets use
 named animation channels instead. `is_animating` remains true while an object
 animation is paused and becomes false when it completes or is cancelled.
 
-Use `animate_together()` when multiple game objects should follow the same
-steps:
+Use `animate_together()` when multiple game objects or renderer components
+should follow the same steps:
 
 ```python
 handle = g.animate_together(title_text, instruction_text).to(
@@ -34,9 +34,11 @@ handle.pause()
 handle.resume()
 ```
 
-The returned group handle controls every object animation and completes only
-after all of them complete. Starting another animation on one of the objects
-still replaces that object's active animation.
+The returned group handle controls every animation and completes only after
+all of them complete. Renderer components can be passed directly to target
+their properties explicitly. Each target must belong to a different game
+object because an object has one active animation runner. Starting another
+animation on one of the objects still replaces that object's active animation.
 
 See the [behaviours API](../api/behaviours.md) for sequencing and cancellation
 semantics.

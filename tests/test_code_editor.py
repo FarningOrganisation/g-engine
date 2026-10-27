@@ -112,6 +112,7 @@ class CodeEditorTests(unittest.TestCase):
     def test_component_menu_only_offers_open_for_scripts(self) -> None:
         for component_type, expected in (
             ("tests.code_editor_script", True),
+            ("g.camera_follow", False),
             ("g.rect_renderer", False),
         ):
             with self.subTest(component_type=component_type):

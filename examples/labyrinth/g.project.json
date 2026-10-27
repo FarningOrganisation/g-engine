@@ -1,0 +1,41 @@
+{
+  "format": "g.project",
+  "version": 1,
+  "game": {
+    "width": 800,
+    "height": 600,
+    "grid_cell_size": 32,
+    "scaling": "fit",
+    "matte_color": [
+      0,
+      0,
+      0,
+      255
+    ],
+    "resizable": true,
+    "fullscreen": false
+  },
+  "script_modules": [
+    "player",
+    "ghost",
+    "turn_controller"
+  ],
+  "export": {
+    "name": "Game",
+    "version": "0.1.0",
+    "startup_scene": "",
+    "icon": null,
+    "hidden_imports": [],
+    "collect_packages": [],
+    "server_startup_scene": ""
+  },
+  "network": {
+    "enabled": false,
+    "endpoint": "ws://127.0.0.1:7777",
+    "bind": "127.0.0.1",
+    "port": 7777,
+    "max_clients": 8,
+    "snapshot_hz": 20,
+    "auto_connect": true
+  }
+}

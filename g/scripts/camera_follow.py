@@ -17,6 +17,10 @@ class CameraFollow(Script):
     offset_x: float = inspector_field(0.0, tooltip="Horizontal camera offset in world pixels.")
     offset_y: float = inspector_field(0.0, tooltip="Vertical camera offset in world pixels.")
     smoothing: float = inspector_field(0.0, minimum=0, tooltip="Exponential response rate. Higher follows faster; zero follows immediately.")
+    zoom: float = inspector_field(1.0, minimum=0.1, maximum=100, tooltip="The zoom of the camera.")
+
+    def on_ready(self) -> None:
+        self.scene.camera.zoom = self.zoom
 
     def update(self, delta_time: float) -> None:
         """Advance the camera toward the target position.

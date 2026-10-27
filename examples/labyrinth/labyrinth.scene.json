@@ -1,0 +1,953 @@
+{
+  "format": "g.scene",
+  "version": 1,
+  "settings": {
+    "background": [
+      30,
+      30,
+      36,
+      255
+    ],
+    "ambient_light": [
+      64,
+      64,
+      64,
+      255
+    ],
+    "grid_cell_size": 32,
+    "grid_snap": true,
+    "camera": {
+      "position": {
+        "$vec2": [
+          640,
+          360
+        ]
+      },
+      "zoom": 1,
+      "rotation": 0
+    },
+    "physics": {
+      "gravity": [
+        0,
+        -980
+      ],
+      "damping": 1.0
+    },
+    "presentation": {
+      "scaling": "fit",
+      "matte_color": [
+        30,
+        30,
+        36,
+        255
+      ],
+      "resizable": true,
+      "fullscreen": false
+    },
+    "size": [
+      1280,
+      720
+    ]
+  },
+  "layers": [
+    {
+      "type": "tile",
+      "id": "6e242dcc-bde1-4bb6-a4e3-e28f31b8d010",
+      "name": "Tiles",
+      "visible": true,
+      "enabled": true,
+      "default": false,
+      "tilesets": [
+        {
+          "type": "images",
+          "id": "8a92b1df-a5fb-4aef-8678-d25b41a9c6b5",
+          "name": "Images",
+          "first_gid": 0,
+          "images": [
+            "floor.png",
+            "wall.png"
+          ],
+          "tile_count": 2,
+          "properties": {},
+          "tiles": [
+            {
+              "id": 1,
+              "name": null,
+              "tags": [],
+              "properties": {
+                "property": "wall"
+              },
+              "collision": {
+                "type": "rectangle",
+                "x": 0,
+                "y": 0,
+                "width": null,
+                "height": null
+              }
+            },
+            {
+              "id": 0,
+              "name": null,
+              "tags": [],
+              "properties": {
+                "property": "floor"
+              }
+            }
+          ]
+        }
+      ],
+      "tileset": {
+        "type": "images",
+        "id": "8a92b1df-a5fb-4aef-8678-d25b41a9c6b5",
+        "name": "Images",
+        "first_gid": 0,
+        "images": [
+          "floor.png",
+          "wall.png"
+        ],
+        "tile_count": 2,
+        "properties": {},
+        "tiles": [
+          {
+            "id": 1,
+            "name": null,
+            "tags": [],
+            "properties": {},
+            "collision": {
+              "type": "rectangle",
+              "x": 0,
+              "y": 0,
+              "width": null,
+              "height": null
+            }
+          }
+        ]
+      },
+      "cell_size": [
+        32,
+        32
+      ],
+      "chunk_size": 16,
+      "opacity": 1.0,
+      "offset": [
+        0.0,
+        0.0
+      ],
+      "collision_enabled": false,
+      "collision_generation": "alpha",
+      "collision_alpha_threshold": 255,
+      "collision_alpha_inverted": false,
+      "navigation_enabled": false,
+      "properties": {},
+      "chunks": [
+        {
+          "position": [
+            0,
+            0
+          ],
+          "size": 16,
+          "tiles": [
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            1,
+            2,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            2,
+            1,
+            1,
+            1,
+            1,
+            1,
+            2,
+            1,
+            2,
+            1,
+            1,
+            1,
+            1,
+            2,
+            1,
+            1,
+            2,
+            1,
+            1,
+            1,
+            2,
+            1,
+            2,
+            1,
+            2,
+            1,
+            1,
+            1,
+            1,
+            2,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            2,
+            1,
+            2,
+            1,
+            2,
+            1,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            1,
+            2,
+            1,
+            2,
+            1,
+            2,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            2,
+            1,
+            2,
+            1,
+            2,
+            1,
+            2,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            2,
+            1,
+            2,
+            1,
+            2,
+            1,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            1,
+            2,
+            1,
+            2,
+            1,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            1,
+            2,
+            1,
+            2,
+            1,
+            2,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            2,
+            1,
+            2,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "position": [
+            1,
+            0
+          ],
+          "size": 16,
+          "tiles": [
+            2,
+            2,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            1,
+            2,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            1,
+            2,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            1,
+            2,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            1,
+            2,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            1,
+            2,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            1,
+            2,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            1,
+            2,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            1,
+            2,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            1,
+            2,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            1,
+            2,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            2,
+            2,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "type": "object",
+      "id": "default",
+      "name": "Objects",
+      "visible": true,
+      "enabled": true,
+      "default": true,
+      "objects": [
+        {
+          "id": "81b64e13-b23c-474e-aff7-1159ef1c3ffe",
+          "type": "g.game_object",
+          "name": "player",
+          "enabled": true,
+          "visible": true,
+          "z_index": 4,
+          "render_behind_parent": false,
+          "offset_x": 0,
+          "offset_y": 0,
+          "scale_x": 1,
+          "scale_y": 1,
+          "opacity": 255,
+          "transform": {
+            "position": {
+              "$vec2": [
+                48.0,
+                48.0
+              ]
+            },
+            "rotation": -90.0,
+            "scale": [
+              1.0,
+              1.0
+            ]
+          },
+          "speed": {
+            "$vec2": [
+              0,
+              0
+            ]
+          },
+          "properties": {},
+          "script_properties": {},
+          "components": [
+            {
+              "type": "g.sprite_renderer",
+              "properties": {
+                "image": "player.png",
+                "opacity": 255,
+                "visible": true,
+                "screen_space": false,
+                "enabled": true
+              }
+            },
+            {
+              "type": "player.Player",
+              "properties": {
+                "enabled": true
+              }
+            },
+            {
+              "type": "g.camera_follow",
+              "properties": {
+                "offset_x": 0.0,
+                "offset_y": 0.0,
+                "smoothing": 10.0,
+                "zoom": 3.0,
+                "enabled": true
+              }
+            }
+          ],
+          "children": []
+        },
+        {
+          "id": "ebe7881d-63bf-48bc-910f-856beb0dd470",
+          "type": "g.game_object",
+          "name": "enemies",
+          "enabled": true,
+          "visible": true,
+          "z_index": 1,
+          "render_behind_parent": false,
+          "offset_x": 0,
+          "offset_y": 0,
+          "scale_x": 1,
+          "scale_y": 1,
+          "opacity": 255,
+          "transform": {
+            "position": {
+              "$vec2": [
+                0,
+                0
+              ]
+            },
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ]
+          },
+          "speed": {
+            "$vec2": [
+              0,
+              0
+            ]
+          },
+          "properties": {},
+          "script_properties": {},
+          "components": [],
+          "children": [
+            {
+              "id": "736a7be9-fa21-42c4-8f80-8aacd0b73344",
+              "type": "g.game_object",
+              "name": "ghost",
+              "enabled": true,
+              "visible": true,
+              "z_index": 3,
+              "render_behind_parent": false,
+              "offset_x": 0,
+              "offset_y": 0,
+              "scale_x": 1,
+              "scale_y": 1,
+              "opacity": 255,
+              "transform": {
+                "position": {
+                  "$vec2": [
+                    176.0,
+                    80.0
+                  ]
+                },
+                "rotation": 0.0,
+                "scale": [
+                  1.0,
+                  1.0
+                ]
+              },
+              "speed": {
+                "$vec2": [
+                  0,
+                  0
+                ]
+              },
+              "properties": {},
+              "script_properties": {},
+              "components": [
+                {
+                  "type": "g.sprite_renderer",
+                  "properties": {
+                    "image": "ghost.png",
+                    "opacity": 255,
+                    "visible": true,
+                    "screen_space": false,
+                    "enabled": true
+                  }
+                },
+                {
+                  "type": "ghost.Ghost",
+                  "properties": {
+                    "enabled": true
+                  }
+                }
+              ],
+              "children": []
+            },
+            {
+              "id": "1679f5d4-3be8-4a59-b842-ebbe7085a897",
+              "type": "g.game_object",
+              "name": "ghost",
+              "enabled": true,
+              "visible": true,
+              "z_index": 2,
+              "render_behind_parent": false,
+              "offset_x": 0,
+              "offset_y": 0,
+              "scale_x": 1,
+              "scale_y": 1,
+              "opacity": 255,
+              "transform": {
+                "position": {
+                  "$vec2": [
+                    432.0,
+                    272.0
+                  ]
+                },
+                "rotation": 0.0,
+                "scale": [
+                  1.0,
+                  1.0
+                ]
+              },
+              "speed": {
+                "$vec2": [
+                  0,
+                  0
+                ]
+              },
+              "properties": {},
+              "script_properties": {},
+              "components": [
+                {
+                  "type": "g.sprite_renderer",
+                  "properties": {
+                    "image": "ghost.png",
+                    "opacity": 255,
+                    "visible": true,
+                    "screen_space": false,
+                    "enabled": true
+                  }
+                },
+                {
+                  "type": "ghost.Ghost",
+                  "properties": {
+                    "enabled": true
+                  }
+                }
+              ],
+              "children": []
+            }
+          ]
+        },
+        {
+          "id": "6c32accf-40f5-496c-b306-0c13991f9dca",
+          "type": "g.game_object",
+          "name": "game",
+          "enabled": true,
+          "visible": true,
+          "z_index": 0,
+          "render_behind_parent": false,
+          "offset_x": 0,
+          "offset_y": 0,
+          "scale_x": 1,
+          "scale_y": 1,
+          "opacity": 255,
+          "transform": {
+            "position": {
+              "$vec2": [
+                0,
+                0
+              ]
+            },
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ]
+          },
+          "speed": {
+            "$vec2": [
+              0,
+              0
+            ]
+          },
+          "properties": {},
+          "script_properties": {},
+          "components": [
+            {
+              "type": "turn_controller.TurnController",
+              "properties": {
+                "enabled": true
+              }
+            }
+          ],
+          "children": []
+        }
+      ]
+    }
+  ],
+  "ui_views": [
+    {
+      "type": "ui",
+      "id": "hud",
+      "name": "HUD",
+      "startup": true,
+      "transparent": true,
+      "modal": false,
+      "pauses_below": true,
+      "pauses_scene": false,
+      "elements": []
+    }
+  ]
+}
