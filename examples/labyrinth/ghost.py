@@ -2,7 +2,7 @@
 
 from g import AnimationHandle, Script, Vec2, scene_component
 
-from player import GRID_SIZE, GridStep, is_walkable
+from player import GRID_SIZE, GridStep, Player, is_walkable
 
 
 @scene_component("ghost.Ghost")
@@ -11,11 +11,12 @@ class Ghost(Script):
 
     def take_turn(
         self,
-        player_position: Vec2,
+        player: Player,
         occupied: set[tuple[float, float]],
     ) -> AnimationHandle | None:
         """Take one greedy step toward the player, avoiding walls and ghosts."""
         current = self.game_object.world_position
+        player_position = player.game_object.world_position
         for step in self._candidate_steps(current, player_position):
             destination = current + Vec2(
                 step[0] * GRID_SIZE,
@@ -27,6 +28,7 @@ class Ghost(Script):
                 and is_walkable(self.game_object, destination)
             ):
                 if destination == player_position:
+                    player.take_damage()
                     return (
                         self.game_object.animate()
                         .to(0.3, world_position=destination)

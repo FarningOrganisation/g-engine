@@ -62,7 +62,6 @@ GUI_CONTAINER_TYPES = {
     "vbox",
     "hbox",
     "grid",
-    "anchor",
     "scroll",
     "list_view",
 }
@@ -336,6 +335,7 @@ def new_scene_document() -> SceneDocument:
                 "modal": False,
                 "pauses_below": True,
                 "pauses_scene": False,
+                "scripts": [],
                 "elements": [],
             }
         ],
@@ -581,6 +581,13 @@ def new_gui_element_record(
         "visible": True,
         "enabled": True,
         "z_index": 0,
+        "horizontal_anchor": "left",
+        "vertical_anchor": "bottom",
+        "margin": [0, 0, 0, 0],
+        "expand": False,
+        "stretch": False,
+        "grow_weight": 1,
+        "scripts": [],
     }
     if kind == "panel":
         common.update(
@@ -599,6 +606,9 @@ def new_gui_element_record(
                 "text": "Label",
                 "font": None,
                 "font_size": 20,
+                "font_bold": False,
+                "font_italic": False,
+                "font_stretch": False,
                 "color": [255, 255, 255, 255],
                 "align": "center",
                 "multiline": False,
@@ -617,6 +627,9 @@ def new_gui_element_record(
                 "text_color": [255, 255, 255, 255],
                 "font": None,
                 "font_size": 16,
+                "font_bold": False,
+                "font_italic": False,
+                "font_stretch": False,
             }
         )
     elif kind == "toggle":
@@ -633,6 +646,9 @@ def new_gui_element_record(
                 "text_color": [255, 255, 255, 255],
                 "font": None,
                 "font_size": 16,
+                "font_bold": False,
+                "font_italic": False,
+                "font_stretch": False,
             }
         )
     elif kind == "slider":
@@ -682,6 +698,9 @@ def new_gui_element_record(
                 "disabled": [90, 90, 95, 255],
                 "font": None,
                 "font_size": 14,
+                "font_bold": False,
+                "font_italic": False,
+                "font_stretch": False,
             }
         )
     elif kind == "dropdown":
@@ -699,6 +718,9 @@ def new_gui_element_record(
                 "text_color": [255, 255, 255, 255],
                 "font": None,
                 "font_size": 14,
+                "font_bold": False,
+                "font_italic": False,
+                "font_stretch": False,
             }
         )
     elif kind == "list_view":
@@ -727,6 +749,11 @@ def new_gui_element_record(
                 "color": [255, 255, 255, 255],
                 "text_color": [0, 0, 0, 255],
                 "caret_color": [0, 0, 0, 255],
+                "font": None,
+                "font_size": 12,
+                "font_bold": False,
+                "font_italic": False,
+                "font_stretch": False,
             }
         )
     elif kind == "scroll":
@@ -780,18 +807,6 @@ def new_gui_element_record(
                 "row_spacing": 8,
                 "column_spacing": 8,
                 "padding": [12, 12, 12, 12],
-                "children": [],
-            }
-        )
-    elif kind == "anchor":
-        common.update(
-            {
-                "name": "Anchor Layout",
-                "width": 320,
-                "height": 220,
-                "horizontal": "center",
-                "vertical": "center",
-                "anchor_margin": [12, 12, 12, 12],
                 "children": [],
             }
         )
@@ -1878,13 +1893,6 @@ class EditorState:
                     raise SceneFormatError(
                         "GUI container children must be an array"
                     )
-                if (
-                    parent.get("type") == "anchor"
-                    and (children or len(clones) > 1)
-                ):
-                    raise ValueError(
-                        "an Anchor Layout can contain only one child"
-                    )
                 target = cast(
                     list[dict[str, JsonValue]],
                     children,
@@ -2027,6 +2035,7 @@ class EditorState:
             "modal": False,
             "pauses_below": True,
             "pauses_scene": False,
+            "scripts": [],
             "elements": [],
         }
         self.document.ui_views.append(view)
@@ -5227,14 +5236,6 @@ class EditorState:
             and parent.get("type") not in GUI_CONTAINER_TYPES
         ):
             parent = self.gui_element_parent(parent)
-        if (
-            parent is not None
-            and parent.get("type") == "anchor"
-            and self._gui_element_children(parent)
-        ):
-            raise ValueError(
-                "an Anchor Layout can contain only one child"
-            )
         if parent is None:
             target = roots
             record = new_gui_element_record(
@@ -5312,14 +5313,20 @@ class EditorState:
         if primary is None:
             return
         primary_x, primary_y = self._gui_element_local_position(primary)
-        target_x = primary_x + delta_x
-        target_y = primary_y + delta_y
+        primary_x_direction = (
+            -1 if primary.get("horizontal_anchor") == "right" else 1
+        )
+        primary_y_direction = (
+            -1 if primary.get("vertical_anchor") == "top" else 1
+        )
+        target_x = primary_x + delta_x * primary_x_direction
+        target_y = primary_y + delta_y * primary_y_direction
         if self.snap_enabled:
             grid = self.grid_size
             target_x = round(target_x / grid) * grid
             target_y = round(target_y / grid) * grid
-        applied_x = target_x - primary_x
-        applied_y = target_y - primary_y
+        applied_x = (target_x - primary_x) * primary_x_direction
+        applied_y = (target_y - primary_y) * primary_y_direction
         if applied_x == 0 and applied_y == 0:
             return
         selected = set(self.selected_ids)
@@ -5335,8 +5342,14 @@ class EditorState:
             ):
                 continue
             x, y = self._gui_element_local_position(element)
-            element["x"] = x + applied_x
-            element["y"] = y + applied_y
+            x_direction = (
+                -1 if element.get("horizontal_anchor") == "right" else 1
+            )
+            y_direction = (
+                -1 if element.get("vertical_anchor") == "top" else 1
+            )
+            element["x"] = x + applied_x * x_direction
+            element["y"] = y + applied_y * y_direction
             moved = True
         if moved:
             self.mark_changed("Moved GUI elements")
@@ -5922,14 +5935,6 @@ class EditorState:
             insertion_index = target_index + (
                 1 if placement == "after" else 0
             )
-        if (
-            destination_parent is not None
-            and destination_parent.get("type") == "anchor"
-            and len(destination) + len(moving) > 1
-        ):
-            raise ValueError(
-                "an Anchor Layout can contain only one child"
-            )
         parent_position = (
             self.gui_element_screen_position(destination_parent)
             if destination_parent is not None
@@ -5975,6 +5980,215 @@ class EditorState:
         repeatable = REPEATABLE_COMPONENT_TYPES & supported
         return tuple(sorted((supported - existing_names) | repeatable))
 
+    @property
+    def available_ui_script_types(self) -> tuple[str, ...]:
+        """UI script types not already attached to the selected view."""
+        view = self.selected_ui_view
+        if view is None:
+            return ()
+        scripts = view.get("scripts", [])
+        if not isinstance(scripts, list):
+            raise SceneFormatError("UI view scripts must be an array")
+        existing = {
+            str(script.get("type"))
+            for script in scripts
+            if isinstance(script, dict)
+        }
+        return tuple(
+            name
+            for name in scene_types.editable_ui_script_types
+            if name not in existing
+        )
+
+    @property
+    def available_ui_element_script_types(self) -> tuple[str, ...]:
+        """Element script types not attached to the selected element."""
+        element = self.selected_gui_element
+        if element is None:
+            return ()
+        scripts = element.get("scripts", [])
+        if not isinstance(scripts, list):
+            raise SceneFormatError("GUI element scripts must be an array")
+        existing = {
+            str(script.get("type"))
+            for script in scripts
+            if isinstance(script, dict)
+        }
+        return tuple(
+            name
+            for name in scene_types.editable_ui_element_script_types
+            if name not in existing
+        )
+
+    def add_ui_script(self, script_type: str) -> None:
+        """Attach a registered UI script record to the selected view."""
+        view = self.selected_ui_view
+        if view is None:
+            raise ValueError("select a UI view first")
+        if script_type not in self.available_ui_script_types:
+            raise ValueError(
+                f"UI script cannot be added: {script_type!r}"
+            )
+        scripts = view.setdefault("scripts", [])
+        if not isinstance(scripts, list):
+            raise SceneFormatError("UI view scripts must be an array")
+        scripts.append(scene_types.ui_script_template(script_type))
+        self.mark_changed(f"Added {script_type}")
+
+    def add_ui_element_script(self, script_type: str) -> None:
+        """Attach a registered script to the selected GUI element."""
+        element = self.selected_gui_element
+        if element is None:
+            raise ValueError("select a GUI element first")
+        if script_type not in self.available_ui_element_script_types:
+            raise ValueError(
+                f"UI element script cannot be added: {script_type!r}"
+            )
+        scripts = element.setdefault("scripts", [])
+        if not isinstance(scripts, list):
+            raise SceneFormatError("GUI element scripts must be an array")
+        scripts.append(
+            scene_types.ui_element_script_template(script_type)
+        )
+        self.mark_changed(f"Added {script_type}")
+
+    def remove_ui_script(self, script_index: int) -> None:
+        """Remove one script from the selected UI view."""
+        view = self.selected_ui_view
+        if view is None:
+            raise ValueError("select a UI view first")
+        scripts = view.get("scripts")
+        if not isinstance(scripts, list):
+            raise SceneFormatError("UI view scripts must be an array")
+        try:
+            script = scripts.pop(script_index)
+        except IndexError:
+            raise SceneFormatError(
+                "UI script index is out of range"
+            ) from None
+        self.mark_changed(
+            f"Removed {script.get('type', 'UI script')}"
+            if isinstance(script, dict)
+            else "Removed UI script"
+        )
+
+    def remove_ui_element_script(self, script_index: int) -> None:
+        """Remove one script from the selected GUI element."""
+        element, scripts, script = self._selected_ui_element_script(
+            script_index
+        )
+        del element
+        scripts.pop(script_index)
+        self.mark_changed(
+            f"Removed {script.get('type', 'UI element script')}"
+        )
+
+    def reset_ui_script(self, script_index: int) -> None:
+        """Reset one UI script to its registered defaults."""
+        view, script = self._selected_ui_script(script_index)
+        script_type = str(script.get("type"))
+        template = scene_types.ui_script_template(script_type)
+        script["properties"] = template["properties"]
+        self.mark_changed(f"Reset {script_type}")
+
+    def reset_ui_element_script(self, script_index: int) -> None:
+        """Reset one element script to registered defaults."""
+        _, _, script = self._selected_ui_element_script(script_index)
+        script_type = str(script.get("type"))
+        template = scene_types.ui_element_script_template(script_type)
+        script["properties"] = template["properties"]
+        self.mark_changed(f"Reset {script_type}")
+
+    def set_ui_script_value(
+        self,
+        script_index: int,
+        name: str,
+        value: JsonValue,
+    ) -> None:
+        """Set one editor-exposed UI script property."""
+        _, script = self._selected_ui_script(script_index)
+        properties = script.get("properties")
+        if not isinstance(properties, dict):
+            raise SceneFormatError(
+                "UI script properties must be an object"
+            )
+        value_type = scene_types.ui_script_type_for_name(
+            str(script.get("type"))
+        )
+        metadata = inspector_fields(value_type).get(name)
+        if metadata is not None:
+            validate_field_value(metadata, value)
+        properties[name] = value
+        self.mark_changed(f"Changed {name}")
+
+    def set_ui_element_script_value(
+        self,
+        script_index: int,
+        name: str,
+        value: JsonValue,
+    ) -> None:
+        """Set one editor-exposed element script property."""
+        _, _, script = self._selected_ui_element_script(script_index)
+        properties = script.get("properties")
+        if not isinstance(properties, dict):
+            raise SceneFormatError(
+                "UI element script properties must be an object"
+            )
+        value_type = scene_types.ui_element_script_type_for_name(
+            str(script.get("type"))
+        )
+        metadata = inspector_fields(value_type).get(name)
+        if metadata is not None:
+            validate_field_value(metadata, value)
+        properties[name] = value
+        self.mark_changed(f"Changed {name}")
+
+    def _selected_ui_script(
+        self,
+        script_index: int,
+    ) -> tuple[dict[str, JsonValue], dict[str, JsonValue]]:
+        view = self.selected_ui_view
+        if view is None:
+            raise ValueError("select a UI view first")
+        scripts = view.get("scripts")
+        if not isinstance(scripts, list):
+            raise SceneFormatError("UI view scripts must be an array")
+        try:
+            script = scripts[script_index]
+        except IndexError:
+            raise SceneFormatError(
+                "UI script index is out of range"
+            ) from None
+        if not isinstance(script, dict):
+            raise SceneFormatError("UI script must be an object")
+        return view, script
+
+    def _selected_ui_element_script(
+        self,
+        script_index: int,
+    ) -> tuple[
+        dict[str, JsonValue],
+        list[JsonValue],
+        dict[str, JsonValue],
+    ]:
+        element = self.selected_gui_element
+        if element is None:
+            raise ValueError("select a GUI element first")
+        scripts = element.get("scripts")
+        if not isinstance(scripts, list):
+            raise SceneFormatError("GUI element scripts must be an array")
+        try:
+            script = scripts[script_index]
+        except IndexError:
+            raise SceneFormatError(
+                "UI element script index is out of range"
+            ) from None
+        if not isinstance(script, dict):
+            raise SceneFormatError(
+                "UI element script must be an object"
+            )
+        return element, scripts, script
+
     def object_component_warnings(
         self, record: dict[str, JsonValue]
     ) -> tuple[str, ...]:
@@ -6007,7 +6221,7 @@ class EditorState:
         return tuple(warnings)
 
     def sync_script_components(self) -> bool:
-        """Match script component properties to their current fields."""
+        """Match game-object and UI script properties to current fields."""
         changed = False
         for record in self.records:
             components = record.get("components")
@@ -6040,6 +6254,79 @@ class EditorState:
                     for field in missing:
                         properties[field] = defaults.get(field)
                     changed = True
+        for view in self.document.ui_views:
+            scripts = view.get("scripts", [])
+            if not isinstance(scripts, list):
+                continue
+            for script in scripts:
+                if not isinstance(script, dict):
+                    continue
+                name = str(script.get("type"))
+                try:
+                    codec = scene_types.ui_script_codec_for_name(name)
+                except SceneFormatError:
+                    continue
+                properties = script.get("properties")
+                if not isinstance(properties, dict):
+                    continue
+                allowed = {*codec.fields, "enabled"}
+                for stale in set(properties) - allowed:
+                    del properties[stale]
+                    changed = True
+                missing = [
+                    field for field in codec.fields
+                    if field not in properties
+                ]
+                if missing:
+                    template = scene_types.ui_script_template(name)
+                    defaults = template["properties"]
+                    assert isinstance(defaults, dict)
+                    for field in missing:
+                        properties[field] = defaults.get(field)
+                    changed = True
+            elements = view.get("elements", [])
+            if not isinstance(elements, list):
+                continue
+            roots = [
+                element for element in elements
+                if isinstance(element, dict)
+            ]
+            for element in walk_gui_element_records(roots):
+                element_scripts = element.get("scripts", [])
+                if not isinstance(element_scripts, list):
+                    continue
+                for script in element_scripts:
+                    if not isinstance(script, dict):
+                        continue
+                    name = str(script.get("type"))
+                    try:
+                        codec = (
+                            scene_types.ui_element_script_codec_for_name(
+                                name
+                            )
+                        )
+                    except SceneFormatError:
+                        continue
+                    properties = script.get("properties")
+                    if not isinstance(properties, dict):
+                        continue
+                    allowed = {*codec.fields, "enabled"}
+                    for stale in set(properties) - allowed:
+                        del properties[stale]
+                        changed = True
+                    missing = [
+                        field for field in codec.fields
+                        if field not in properties
+                    ]
+                    if missing:
+                        template = (
+                            scene_types.ui_element_script_template(name)
+                        )
+                        defaults = template["properties"]
+                        assert isinstance(defaults, dict)
+                        for field in missing:
+                            properties[field] = defaults.get(field)
+                        changed = True
         if changed:
             self.mark_changed("Updated script properties")
         return changed

@@ -35,6 +35,10 @@ from g import (
     TileLayer,
     requires_components,
     scene_component,
+    scene_ui_script,
+    scene_ui_element_script,
+    UIElementScript,
+    UIScript,
 )
 from g.persistence import SceneFormatError
 
@@ -59,6 +63,16 @@ class EditorManualDependency(Component):
 @scene_component("tests.editor_game_script")
 class EditorGameScript(Script):
     speed: float = 1
+
+
+@scene_ui_script("tests.editor_ui_script")
+class EditorUIScript(UIScript):
+    title: str = "Menu"
+
+
+@scene_ui_element_script("tests.editor_ui_element_script")
+class EditorUIElementScript(UIElementScript):
+    amount: int = 3
 
 
 class EditorStateTests(unittest.TestCase):
@@ -3101,11 +3115,84 @@ class EditorStateTests(unittest.TestCase):
         layer_id = layer["id"]
         assert isinstance(layer_id, str)
         self.state.select_layer(layer_id)
-        anchor = self.state.add_gui_element("anchor")
-        self.state.add_gui_element("button")
-        with self.assertRaisesRegex(ValueError, "only one child"):
-            self.state.add_gui_element("label")
-        self.assertEqual(anchor["horizontal"], "center")
+        anchored = self.state.add_gui_element("button")
+        self.state.set_gui_element_value(
+            "horizontal_anchor",
+            "right",
+        )
+        self.state.set_gui_element_value(
+            "vertical_anchor",
+            "top",
+        )
+        label = self.state.add_gui_element("label")
+        self.assertTrue(
+            self.state.gui_element_is_free_positioned(anchored)
+        )
+        self.assertTrue(
+            self.state.gui_element_is_free_positioned(label)
+        )
+        self.assertEqual(anchored["horizontal_anchor"], "right")
+        self.assertEqual(anchored["vertical_anchor"], "top")
+
+    def test_ui_view_scripts_are_authored_on_the_view(self) -> None:
+        view = self.state.document.ui_views[0]
+        identifier = view["id"]
+        assert isinstance(identifier, str)
+        self.state.select_layer(identifier)
+
+        self.state.add_ui_script("tests.editor_ui_script")
+        self.state.set_ui_script_value(0, "title", "Pause")
+
+        scripts = view["scripts"]
+        assert isinstance(scripts, list)
+        script = scripts[0]
+        assert isinstance(script, dict)
+        properties = script["properties"]
+        assert isinstance(properties, dict)
+        self.assertEqual(properties["title"], "Pause")
+        self.assertNotIn(
+            "tests.editor_ui_script",
+            self.state.available_ui_script_types,
+        )
+
+        self.state.reset_ui_script(0)
+        self.assertEqual(properties["title"], "Pause")
+        reset_properties = script["properties"]
+        assert isinstance(reset_properties, dict)
+        self.assertEqual(reset_properties["title"], "Menu")
+        self.state.remove_ui_script(0)
+        self.assertEqual(scripts, [])
+
+    def test_ui_element_scripts_are_authored_on_the_element(self) -> None:
+        view = self.state.document.ui_views[0]
+        identifier = view["id"]
+        assert isinstance(identifier, str)
+        self.state.select_layer(identifier)
+        element = self.state.add_gui_element("label")
+
+        self.state.add_ui_element_script(
+            "tests.editor_ui_element_script"
+        )
+        self.state.set_ui_element_script_value(0, "amount", 5)
+
+        scripts = element["scripts"]
+        assert isinstance(scripts, list)
+        script = scripts[0]
+        assert isinstance(script, dict)
+        properties = script["properties"]
+        assert isinstance(properties, dict)
+        self.assertEqual(properties["amount"], 5)
+        self.assertNotIn(
+            "tests.editor_ui_element_script",
+            self.state.available_ui_element_script_types,
+        )
+
+        self.state.reset_ui_element_script(0)
+        reset_properties = script["properties"]
+        assert isinstance(reset_properties, dict)
+        self.assertEqual(reset_properties["amount"], 3)
+        self.state.remove_ui_element_script(0)
+        self.assertEqual(scripts, [])
 
 
 if __name__ == "__main__":

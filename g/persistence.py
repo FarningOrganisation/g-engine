@@ -47,7 +47,6 @@ from .components import (
     TriangleRenderer,
 )
 from .gui import (
-    AnchorLayout,
     Button,
     ButtonStyle,
     CanvasLayout,
@@ -56,8 +55,10 @@ from .gui import (
     Container,
     Dropdown,
     DropdownStyle,
+    FontStyle,
     GridLayout,
     HBox,
+    HorizontalAnchor,
     ImageFit,
     Label,
     ListView,
@@ -74,6 +75,7 @@ from .gui import (
     UIImage,
     UIView,
     VBox,
+    VerticalAnchor,
     Widget,
 )
 from .math import Vec2
@@ -104,6 +106,7 @@ from .tilemap import (
     TileSet,
     decode_tile_cell,
 )
+from .ui_script import UIElementScript, UIScript
 
 
 SCENE_FORMAT = "g.scene"
@@ -112,6 +115,11 @@ JsonValue = None | bool | int | float | str | list["JsonValue"] | dict[str, "Jso
 PersistedType = TypeVar("PersistedType")
 ObjectType = TypeVar("ObjectType", bound=GameObject)
 ComponentType = TypeVar("ComponentType", bound=Component)
+UIScriptType = TypeVar("UIScriptType", bound=UIScript)
+UIElementScriptType = TypeVar(
+    "UIElementScriptType",
+    bound=UIElementScript,
+)
 
 
 class SceneFormatError(ValueError):
@@ -151,7 +159,6 @@ def _validate_gui_element_records(elements: object) -> None:
             "vbox",
             "hbox",
             "grid",
-            "anchor",
             "scroll",
             "list_view",
         }
@@ -159,13 +166,19 @@ def _validate_gui_element_records(elements: object) -> None:
             raise SceneFormatError(
                 "only GUI containers can contain child elements"
             )
-        if element.get("type") == "anchor" and len(children) > 1:
-            raise SceneFormatError(
-                "GUI anchor layout can contain only one child"
-            )
         if element.get("type") == "scroll" and len(children) > 1:
             raise SceneFormatError(
                 "GUI scroll view can contain only one child"
+            )
+        scripts = element.get("scripts", [])
+        if not isinstance(scripts, list) or not all(
+            isinstance(script, dict)
+            and isinstance(script.get("type"), str)
+            and isinstance(script.get("properties", {}), dict)
+            for script in scripts
+        ):
+            raise SceneFormatError(
+                "GUI element scripts must be script objects"
             )
         for child in children:
             visit(child)
@@ -238,6 +251,7 @@ class SceneDocument:
                 "modal": False,
                 "pauses_below": True,
                 "pauses_scene": False,
+                "scripts": [],
                 "elements": [],
             }
         ]
@@ -419,6 +433,16 @@ class SceneDocument:
             _validate_gui_element_records(
                 raw_view.get("elements", [])
             )
+            scripts = raw_view.get("scripts", [])
+            if not isinstance(scripts, list) or not all(
+                isinstance(script, dict)
+                and isinstance(script.get("type"), str)
+                and isinstance(script.get("properties", {}), dict)
+                for script in scripts
+            ):
+                raise SceneFormatError(
+                    "scene UI view scripts must be script objects"
+                )
             view_identifiers.add(identifier)
             view_names.add(name)
             startup_count += raw_view.get("startup") is True
@@ -622,6 +646,16 @@ class SceneTypeRegistry:
         self._objects_by_type: dict[type[GameObject], _TypeCodec[GameObject]] = {}
         self._components_by_name: dict[str, _TypeCodec[Component]] = {}
         self._components_by_type: dict[type[Component], _TypeCodec[Component]] = {}
+        self._ui_scripts_by_name: dict[str, _TypeCodec[UIScript]] = {}
+        self._ui_scripts_by_type: dict[type[UIScript], _TypeCodec[UIScript]] = {}
+        self._ui_element_scripts_by_name: dict[
+            str,
+            _TypeCodec[UIElementScript],
+        ] = {}
+        self._ui_element_scripts_by_type: dict[
+            type[UIElementScript],
+            _TypeCodec[UIElementScript],
+        ] = {}
 
     @property
     def object_types(self) -> tuple[str, ...]:
@@ -644,6 +678,16 @@ class SceneTypeRegistry:
             )
         )
 
+    @property
+    def editable_ui_script_types(self) -> tuple[str, ...]:
+        """Registered UI script names in sorted order."""
+        return tuple(sorted(self._ui_scripts_by_name))
+
+    @property
+    def editable_ui_element_script_types(self) -> tuple[str, ...]:
+        """Registered UI element script names in sorted order."""
+        return tuple(sorted(self._ui_element_scripts_by_name))
+
     def component_template(self, name: str) -> dict[str, JsonValue]:
         """Build a default serialized template for an editable component.
 
@@ -661,6 +705,37 @@ class SceneTypeRegistry:
             raise SceneFormatError(
                 f"component type has no editor-exposed fields: {name!r}"
             )
+        context = SceneSaveContext(Path.cwd())
+        metadata = inspector_fields(codec.value_type)
+        properties: dict[str, JsonValue] = {}
+        for field in codec.fields:
+            properties[field] = context.encode(
+                metadata[field].default if field in metadata
+                else getattr(codec.value_type, field, None)
+            )
+        properties["enabled"] = True
+        return {"type": name, "properties": properties}
+
+    def ui_script_template(self, name: str) -> dict[str, JsonValue]:
+        """Build a default serialized template for a UI script."""
+        codec = self.ui_script_codec_for_name(name)
+        context = SceneSaveContext(Path.cwd())
+        metadata = inspector_fields(codec.value_type)
+        properties: dict[str, JsonValue] = {}
+        for field in codec.fields:
+            properties[field] = context.encode(
+                metadata[field].default if field in metadata
+                else getattr(codec.value_type, field, None)
+            )
+        properties["enabled"] = True
+        return {"type": name, "properties": properties}
+
+    def ui_element_script_template(
+        self,
+        name: str,
+    ) -> dict[str, JsonValue]:
+        """Build a default serialized template for a UI element script."""
+        codec = self.ui_element_script_codec_for_name(name)
         context = SceneSaveContext(Path.cwd())
         metadata = inspector_fields(codec.value_type)
         properties: dict[str, JsonValue] = {}
@@ -754,6 +829,72 @@ class SceneTypeRegistry:
         codec.builtin = builtin
         self._register(codec, self._components_by_name, self._components_by_type)
 
+    def register_ui_script(
+        self,
+        name: str,
+        value_type: type[UIScriptType],
+        *,
+        create: CreateFunction[UIScriptType] | None = None,
+        fields: Sequence[str] | None = None,
+        display_name: str | None = None,
+        category: str | None = None,
+    ) -> None:
+        """Register a view-owned UI script type."""
+        for label, value in (("display_name", display_name), ("category", category)):
+            if value is not None and (
+                not isinstance(value, str) or not value.strip() or value != value.strip()
+            ):
+                raise ValueError(f"{label} must be a non-empty, trimmed string")
+        codec = self._make_codec(
+            name,
+            value_type,
+            create=create,
+            dump=None,
+            restore=None,
+            fields=fields,
+            include_component_enabled=True,
+        )
+        codec.display_name = display_name
+        codec.category = category
+        self._register(
+            codec,
+            self._ui_scripts_by_name,
+            self._ui_scripts_by_type,
+        )
+
+    def register_ui_element_script(
+        self,
+        name: str,
+        value_type: type[UIElementScriptType],
+        *,
+        create: CreateFunction[UIElementScriptType] | None = None,
+        fields: Sequence[str] | None = None,
+        display_name: str | None = None,
+        category: str | None = None,
+    ) -> None:
+        """Register a GUI-element-owned script type."""
+        for label, value in (("display_name", display_name), ("category", category)):
+            if value is not None and (
+                not isinstance(value, str) or not value.strip() or value != value.strip()
+            ):
+                raise ValueError(f"{label} must be a non-empty, trimmed string")
+        codec = self._make_codec(
+            name,
+            value_type,
+            create=create,
+            dump=None,
+            restore=None,
+            fields=fields,
+            include_component_enabled=True,
+        )
+        codec.display_name = display_name
+        codec.category = category
+        self._register(
+            codec,
+            self._ui_element_scripts_by_name,
+            self._ui_element_scripts_by_type,
+        )
+
     def object(
         self,
         name: str,
@@ -813,12 +954,71 @@ class SceneTypeRegistry:
 
         return register
 
+    def ui_script(
+        self,
+        name: str,
+        *,
+        fields: Sequence[str] | None = None,
+        create: CreateFunction[UIScript] | None = None,
+        display_name: str | None = None,
+        category: str | None = None,
+    ) -> Callable[[type[PersistedType]], type[PersistedType]]:
+        """Return a decorator that registers a UI script class."""
+        def register(value_type: type[PersistedType]) -> type[PersistedType]:
+            if not issubclass(value_type, UIScript):
+                raise TypeError(
+                    "registered UI script must extend UIScript"
+                )
+            self.register_ui_script(
+                name,
+                value_type,
+                create=create,
+                fields=fields,
+                display_name=display_name,
+                category=category,
+            )
+            return value_type
+
+        return register
+
+    def ui_element_script(
+        self,
+        name: str,
+        *,
+        fields: Sequence[str] | None = None,
+        create: CreateFunction[UIElementScript] | None = None,
+        display_name: str | None = None,
+        category: str | None = None,
+    ) -> Callable[[type[PersistedType]], type[PersistedType]]:
+        """Return a decorator that registers a UI element script class."""
+        def register(value_type: type[PersistedType]) -> type[PersistedType]:
+            if not issubclass(value_type, UIElementScript):
+                raise TypeError(
+                    "registered UI element script must extend "
+                    "UIElementScript"
+                )
+            self.register_ui_element_script(
+                name,
+                value_type,
+                create=create,
+                fields=fields,
+                display_name=display_name,
+                category=category,
+            )
+            return value_type
+
+        return register
+
     def _save_state(self) -> tuple[dict[Any, Any], ...]:
         return (
             dict(self._objects_by_name),
             dict(self._objects_by_type),
             dict(self._components_by_name),
             dict(self._components_by_type),
+            dict(self._ui_scripts_by_name),
+            dict(self._ui_scripts_by_type),
+            dict(self._ui_element_scripts_by_name),
+            dict(self._ui_element_scripts_by_type),
         )
 
     def _load_state(self, state: tuple[dict[Any, Any], ...]) -> None:
@@ -827,6 +1027,10 @@ class SceneTypeRegistry:
             self._objects_by_type,
             self._components_by_name,
             self._components_by_type,
+            self._ui_scripts_by_name,
+            self._ui_scripts_by_type,
+            self._ui_element_scripts_by_name,
+            self._ui_element_scripts_by_type,
         ) = (dict(item) for item in state)
 
     def unregister_module(self, module: str) -> None:
@@ -840,6 +1044,14 @@ class SceneTypeRegistry:
         )
         self._unregister_module(
             module, self._components_by_name, self._components_by_type
+        )
+        self._unregister_module(
+            module, self._ui_scripts_by_name, self._ui_scripts_by_type
+        )
+        self._unregister_module(
+            module,
+            self._ui_element_scripts_by_name,
+            self._ui_element_scripts_by_type,
         )
 
     @staticmethod
@@ -874,6 +1086,38 @@ class SceneTypeRegistry:
             return self._components_by_name[name]
         except KeyError:
             raise SceneFormatError(f"unregistered component type: {name!r}") from None
+
+    def ui_script_codec_for_name(self, name: str) -> _TypeCodec[UIScript]:
+        """Return the registered UI script codec for a serialized name."""
+        try:
+            return self._ui_scripts_by_name[name]
+        except KeyError:
+            raise SceneFormatError(
+                f"unregistered UI script type: {name!r}"
+            ) from None
+
+    def ui_script_type_for_name(self, name: str) -> type[UIScript]:
+        """Return the UI script class registered under ``name``."""
+        return self.ui_script_codec_for_name(name).value_type
+
+    def ui_element_script_codec_for_name(
+        self,
+        name: str,
+    ) -> _TypeCodec[UIElementScript]:
+        """Return the registered UI element script codec by name."""
+        try:
+            return self._ui_element_scripts_by_name[name]
+        except KeyError:
+            raise SceneFormatError(
+                f"unregistered UI element script type: {name!r}"
+            ) from None
+
+    def ui_element_script_type_for_name(
+        self,
+        name: str,
+    ) -> type[UIElementScript]:
+        """Return the UI element script class registered under ``name``."""
+        return self.ui_element_script_codec_for_name(name).value_type
 
     def component_type_for_name(
         self,
@@ -927,6 +1171,31 @@ class SceneTypeRegistry:
         except KeyError:
             raise SceneFormatError(
                 f"component type is not registered: {type(value).__name__}"
+            ) from None
+
+    def ui_script_codec_for_value(
+        self,
+        value: UIScript,
+    ) -> _TypeCodec[UIScript]:
+        """Return the codec registered for a UI script instance."""
+        try:
+            return self._ui_scripts_by_type[type(value)]
+        except KeyError:
+            raise SceneFormatError(
+                f"UI script type is not registered: {type(value).__name__}"
+            ) from None
+
+    def ui_element_script_codec_for_value(
+        self,
+        value: UIElementScript,
+    ) -> _TypeCodec[UIElementScript]:
+        """Return the codec registered for a UI element script."""
+        try:
+            return self._ui_element_scripts_by_type[type(value)]
+        except KeyError:
+            raise SceneFormatError(
+                "UI element script type is not registered: "
+                f"{type(value).__name__}"
             ) from None
 
     @staticmethod
@@ -995,7 +1264,10 @@ class SceneTypeRegistry:
                 allowed.add("enabled")
             unknown = set(properties) - allowed
             # Scripts tolerate fields that were removed from their source.
-            if unknown and not issubclass(value_type, Script):
+            if unknown and not issubclass(
+                value_type,
+                (Script, UIScript, UIElementScript),
+            ):
                 raise SceneFormatError(
                     f"unknown properties for {name!r}: {sorted(unknown)}"
                 )
@@ -1088,6 +1360,14 @@ def _font(
         )
     except (OSError, ValueError) as error:
         raise SceneFormatError(f"invalid {name}: {error}") from error
+
+
+def _gui_font_style(record: Mapping[str, object]) -> FontStyle:
+    return FontStyle(
+        bold=bool(record.get("font_bold", False)),
+        italic=bool(record.get("font_italic", False)),
+        stretch=bool(record.get("font_stretch", False)),
+    )
 
 
 def _color(value: object, name: str, *, optional: bool = False) -> Color | None:
@@ -2104,6 +2384,8 @@ scene_types = SceneTypeRegistry()
 _register_builtins(scene_types)
 scene_object = scene_types.object
 scene_component = scene_types.component
+scene_ui_script = scene_types.ui_script
+scene_ui_element_script = scene_types.ui_element_script
 
 
 class SceneSerializer:
@@ -2531,6 +2813,12 @@ class SceneSerializer:
         component_layout = {id(owner): tuple(owner.components) for owner in context.objects.values()}
         if initialize_components:
             scene._initialize_components()
+        if game.presentation_enabled:
+            for view_record in document.ui_views:
+                view = scene.gui.get(
+                    self._required_string(view_record, "name")
+                )
+                self._restore_ui_scripts(view, view_record, context)
         checkpoint = settings.get("checkpoint")
         if checkpoint is not None:
             if not isinstance(checkpoint, dict) or checkpoint.get("version") != 1:
@@ -2579,12 +2867,76 @@ class SceneSerializer:
                         if not isinstance(state, dict):
                             raise SceneFormatError("component runtime_state must be an object")
                         component.load_state(state)
+            if game.presentation_enabled:
+                for view_record in document.ui_views:
+                    view = scene.gui.get(
+                        self._required_string(view_record, "name")
+                    )
+                    script_records = view_record.get("scripts", [])
+                    assert isinstance(script_records, list)
+                    for script, raw in zip(view.scripts, script_records):
+                        assert isinstance(raw, dict)
+                        if "runtime_state" in raw:
+                            state = context.decode(raw["runtime_state"])
+                            if not isinstance(state, dict):
+                                raise SceneFormatError(
+                                    "UI script runtime_state must be an object"
+                                )
+                            script.load_state(state)
+                    raw_elements = view_record.get("elements", [])
+                    assert isinstance(raw_elements, list)
+                    for raw_element in raw_elements:
+                        self._restore_ui_element_script_states(
+                            view,
+                            raw_element,
+                            context,
+                        )
             original = checkpoint.get("original_scene")
             scene._source_document = SceneDocument.from_dict(original) if isinstance(original, dict) else None
         else:
             scene._source_document = deepcopy(document)
         scene._source_registry = self.registry
         return scene
+
+    def _restore_ui_element_script_states(
+        self,
+        view: UIView,
+        raw_element: object,
+        context: SceneLoadContext,
+    ) -> None:
+        if not isinstance(raw_element, dict):
+            raise SceneFormatError("GUI element must be an object")
+        widget = view.require_widget(
+            self._required_string(raw_element, "id")
+        )
+        raw_scripts = raw_element.get("scripts", [])
+        if not isinstance(raw_scripts, list):
+            raise SceneFormatError("GUI element scripts must be a list")
+        if len(widget.scripts) != len(raw_scripts):
+            raise SceneFormatError(
+                "GUI element script layout changed during restoration"
+            )
+        for script, raw in zip(widget.scripts, raw_scripts):
+            if not isinstance(raw, dict):
+                raise SceneFormatError(
+                    "GUI element script record must be an object"
+                )
+            if "runtime_state" in raw:
+                state = context.decode(raw["runtime_state"])
+                if not isinstance(state, dict):
+                    raise SceneFormatError(
+                        "UI element script runtime_state must be an object"
+                    )
+                script.load_state(state)
+        children = raw_element.get("children", [])
+        if not isinstance(children, list):
+            raise SceneFormatError("GUI element children must be a list")
+        for child in children:
+            self._restore_ui_element_script_states(
+                view,
+                child,
+                context,
+            )
 
     def _dump_ui_view(
         self,
@@ -2607,11 +2959,37 @@ class SceneSerializer:
             "modal": view.modal,
             "pauses_below": view.pauses_below,
             "pauses_scene": view.pauses_scene,
+            "scripts": [
+                self._dump_ui_script(script, context)
+                for script in view.scripts
+            ],
             "elements": [
                 self._dump_gui_widget(widget, view.root, context)
                 for widget in view.root.children
             ],
         }
+
+    def _dump_ui_script(
+        self,
+        script: UIScript,
+        context: SceneSaveContext,
+    ) -> dict[str, JsonValue]:
+        codec = self.registry.ui_script_codec_for_value(script)
+        record: dict[str, JsonValue] = {
+            "type": codec.name,
+            "properties": {
+                str(key): context.encode(item)
+                for key, item in codec.dump(script, context).items()
+            },
+        }
+        if context.include_runtime_state:
+            state = script.save_state()
+            if not isinstance(state, Mapping):
+                raise SceneFormatError(
+                    f"{type(script).__name__}.save_state() must return a mapping"
+                )
+            record["runtime_state"] = context.encode(dict(state))
+        return record
 
     def _dump_gui_widget(
         self,
@@ -2636,14 +3014,22 @@ class SceneSerializer:
             "z_index": widget.layer,
             "min_width": widget.min_width,
             "min_height": widget.min_height,
-            "grow": widget.grow,
+            "expand": widget.expand,
+            "stretch": widget.stretch,
+            "grow_weight": widget.grow_weight,
             "margin": cast(JsonValue, list(widget.margin)),
+            "horizontal_anchor": widget.horizontal_anchor,
+            "vertical_anchor": widget.vertical_anchor,
             "offset_x": widget.offset_x,
             "offset_y": widget.offset_y,
             "scale_x": widget.scale_x,
             "scale_y": widget.scale_y,
             "opacity": widget.opacity,
             "focusable": widget.focusable,
+            "scripts": [
+                self._dump_ui_element_script(script, context)
+                for script in widget.scripts
+            ],
         }
         if isinstance(widget, Panel):
             record.update(
@@ -2701,22 +3087,6 @@ class SceneSerializer:
                     "row_spacing": widget.row_spacing,
                     "column_spacing": widget.column_spacing,
                     "padding": cast(JsonValue, list(widget.padding)),
-                    "children": [
-                        self._dump_gui_widget(child, widget, context)
-                        for child in widget.children
-                    ],
-                }
-            )
-        elif isinstance(widget, AnchorLayout):
-            record.update(
-                {
-                    "type": "anchor",
-                    "horizontal": widget.horizontal,
-                    "vertical": widget.vertical,
-                    "anchor_margin": cast(
-                        JsonValue,
-                        list(widget.anchor_margin),
-                    ),
                     "children": [
                         self._dump_gui_widget(child, widget, context)
                         for child in widget.children
@@ -2809,6 +3179,9 @@ class SceneSerializer:
                         else context.resource_path(widget.font)
                     ),
                     "font_size": widget.font_size,
+                    "font_bold": widget.font_style.bold,
+                    "font_italic": widget.font_style.italic,
+                    "font_stretch": widget.font_style.stretch,
                     "color": cast(JsonValue, list(widget.color)),
                     "align": widget.align,
                     "multiline": widget.multiline,
@@ -2836,6 +3209,9 @@ class SceneSerializer:
                         else context.resource_path(widget.style.font)
                     ),
                     "font_size": widget.style.font_size,
+                    "font_bold": widget.style.font_style.bold,
+                    "font_italic": widget.style.font_style.italic,
+                    "font_stretch": widget.style.font_style.stretch,
                 }
             )
         elif isinstance(widget, Dropdown):
@@ -2870,6 +3246,9 @@ class SceneSerializer:
                         else context.resource_path(widget.style.font)
                     ),
                     "font_size": widget.style.font_size,
+                    "font_bold": widget.style.font_style.bold,
+                    "font_italic": widget.style.font_style.italic,
+                    "font_stretch": widget.style.font_style.stretch,
                 }
             )
         elif isinstance(widget, Toggle):
@@ -2904,6 +3283,9 @@ class SceneSerializer:
                         else context.resource_path(widget.style.font)
                     ),
                     "font_size": widget.style.font_size,
+                    "font_bold": widget.style.font_style.bold,
+                    "font_italic": widget.style.font_style.italic,
+                    "font_stretch": widget.style.font_style.stretch,
                 }
             )
         elif isinstance(widget, Button):
@@ -2937,6 +3319,9 @@ class SceneSerializer:
                         else context.resource_path(widget.style.font)
                     ),
                     "font_size": widget.style.font_size,
+                    "font_bold": widget.style.font_style.bold,
+                    "font_italic": widget.style.font_style.italic,
+                    "font_stretch": widget.style.font_style.stretch,
                 }
             )
         elif isinstance(widget, Slider):
@@ -2962,12 +3347,44 @@ class SceneSerializer:
                         JsonValue,
                         list(widget.caret_color),
                     ),
+                    "font": (
+                        None
+                        if widget.font is None
+                        else context.resource_path(widget.font)
+                    ),
+                    "font_size": widget.font_size,
+                    "font_bold": widget.font_style.bold,
+                    "font_italic": widget.font_style.italic,
+                    "font_stretch": widget.font_style.stretch,
                 }
             )
         else:
             raise SceneFormatError(
                 f"unsupported GUI widget type: {type(widget).__name__}"
             )
+        return record
+
+    def _dump_ui_element_script(
+        self,
+        script: UIElementScript,
+        context: SceneSaveContext,
+    ) -> dict[str, JsonValue]:
+        codec = self.registry.ui_element_script_codec_for_value(script)
+        record: dict[str, JsonValue] = {
+            "type": codec.name,
+            "properties": {
+                str(key): context.encode(item)
+                for key, item in codec.dump(script, context).items()
+            },
+        }
+        if context.include_runtime_state:
+            state = script.save_state()
+            if not isinstance(state, Mapping):
+                raise SceneFormatError(
+                    f"{type(script).__name__}.save_state() "
+                    "must return a mapping"
+                )
+            record["runtime_state"] = context.encode(dict(state))
         return record
 
     def _restore_ui_view(
@@ -3014,6 +3431,78 @@ class SceneSerializer:
             )
         return view
 
+    def _restore_ui_scripts(
+        self,
+        view: UIView,
+        record: Mapping[str, object],
+        context: SceneLoadContext,
+    ) -> None:
+        raw_scripts = record.get("scripts", [])
+        if not isinstance(raw_scripts, list):
+            raise SceneFormatError("UI view scripts must be a list")
+        for raw_script in raw_scripts:
+            if not isinstance(raw_script, dict):
+                raise SceneFormatError("UI script record must be an object")
+            type_name = self._required_string(raw_script, "type")
+            properties = self._properties(raw_script)
+            codec = self.registry.ui_script_codec_for_name(type_name)
+            script = codec.create(context, properties)
+            if not isinstance(script, UIScript):
+                raise SceneFormatError(
+                    f"factory for {type_name!r} returned no UIScript"
+                )
+            if codec.restore is not None:
+                codec.restore(script, properties, context)
+            view.add_script(script)
+        raw_elements = record.get("elements", [])
+        if not isinstance(raw_elements, list):
+            raise SceneFormatError("UI view elements must be a list")
+        for raw_element in raw_elements:
+            self._restore_ui_element_scripts(
+                view,
+                raw_element,
+                context,
+            )
+
+    def _restore_ui_element_scripts(
+        self,
+        view: UIView,
+        raw_element: object,
+        context: SceneLoadContext,
+    ) -> None:
+        if not isinstance(raw_element, dict):
+            raise SceneFormatError("GUI element must be an object")
+        widget = view.require_widget(
+            self._required_string(raw_element, "id")
+        )
+        raw_scripts = raw_element.get("scripts", [])
+        if not isinstance(raw_scripts, list):
+            raise SceneFormatError("GUI element scripts must be a list")
+        for raw_script in raw_scripts:
+            if not isinstance(raw_script, dict):
+                raise SceneFormatError(
+                    "GUI element script record must be an object"
+                )
+            type_name = self._required_string(raw_script, "type")
+            properties = self._properties(raw_script)
+            codec = self.registry.ui_element_script_codec_for_name(
+                type_name
+            )
+            script = codec.create(context, properties)
+            if not isinstance(script, UIElementScript):
+                raise SceneFormatError(
+                    f"factory for {type_name!r} returned no "
+                    "UIElementScript"
+                )
+            if codec.restore is not None:
+                codec.restore(script, properties, context)
+            widget.add_script(script)
+        children = raw_element.get("children", [])
+        if not isinstance(children, list):
+            raise SceneFormatError("GUI element children must be a list")
+        for child in children:
+            self._restore_ui_element_scripts(view, child, context)
+
     def _restore_gui_widget_tree(
         self,
         raw_element: object,
@@ -3057,10 +3546,6 @@ class SceneSerializer:
         if children and not isinstance(widget, Container):
             raise SceneFormatError(
                 "only GUI containers can contain child elements"
-            )
-        if isinstance(widget, AnchorLayout) and len(children) > 1:
-            raise SceneFormatError(
-                "GUI anchor layout can contain only one child"
             )
         if (
             isinstance(widget, ScrollView)
@@ -3109,16 +3594,23 @@ class SceneSerializer:
             if height_value is None
             else _number(record, "height")
         )
+        grow_weight = _number(record, "grow_weight", 1)
+        if grow_weight <= 0:
+            raise SceneFormatError("GUI grow weight must be positive")
         common: dict[str, Any] = {
             "width": width,
             "height": height,
             "min_width": _number(record, "min_width", 0),
             "min_height": _number(record, "min_height", 0),
-            "grow": _number(record, "grow", 0),
+            "expand": bool(record.get("expand", False)),
+            "stretch": bool(record.get("stretch", False)),
+            "grow_weight": grow_weight,
             "margin": _gui_padding(
                 record.get("margin", [0, 0, 0, 0]),
                 "GUI widget margin",
             ),
+            "horizontal_anchor": self._gui_horizontal_anchor(record),
+            "vertical_anchor": self._gui_vertical_anchor(record),
             "visible": bool(record.get("visible", True)),
             "enabled": bool(record.get("enabled", True)),
             "layer": _integer(record, "z_index", 0),
@@ -3190,40 +3682,6 @@ class SceneSerializer:
                 ),
                 **common,
             )
-        if widget_type == "anchor":
-            horizontal = self._required_string(
-                record,
-                "horizontal",
-            )
-            vertical = self._required_string(record, "vertical")
-            if horizontal not in {"left", "center", "right"}:
-                raise SceneFormatError(
-                    "GUI anchor horizontal value must be "
-                    "'left', 'center', or 'right'"
-                )
-            if vertical not in {"bottom", "center", "top"}:
-                raise SceneFormatError(
-                    "GUI anchor vertical value must be "
-                    "'bottom', 'center', or 'top'"
-                )
-            anchor = AnchorLayout(
-                horizontal=horizontal,
-                vertical=vertical,
-                margin=_gui_padding(
-                    record.get(
-                        "anchor_margin",
-                        [0, 0, 0, 0],
-                    ),
-                    "GUI anchor margin",
-                ),
-                **{
-                    key: value
-                    for key, value in common.items()
-                    if key != "margin"
-                },
-            )
-            anchor.margin = common["margin"]
-            return anchor
         if widget_type == "list_view":
             scroll_speed = _number(record, "scroll_speed", 32)
             spacing = _number(record, "spacing", 0)
@@ -3327,6 +3785,7 @@ class SceneSerializer:
                 self._required_string(record, "text"),
                 font=_font(context, record.get("font"), "GUI label font"),
                 font_size=_number(record, "font_size", 12),
+                font_style=_gui_font_style(record),
                 color=cast(
                     Color,
                     _color(record.get("color"), "GUI label color"),
@@ -3378,6 +3837,7 @@ class SceneSerializer:
                         "GUI checkbox font",
                     ),
                     font_size=_number(record, "font_size", 14),
+                    font_style=_gui_font_style(record),
                 ),
                 **common,
             )
@@ -3457,6 +3917,7 @@ class SceneSerializer:
                         "GUI dropdown font",
                     ),
                     font_size=_number(record, "font_size", 14),
+                    font_style=_gui_font_style(record),
                 ),
                 **common,
             )
@@ -3500,6 +3961,7 @@ class SceneSerializer:
                     f"GUI {widget_type} font",
                 ),
                 font_size=_number(record, "font_size", 16),
+                font_style=_gui_font_style(record),
             )
             if widget_type == "toggle":
                 return Toggle(
@@ -3555,6 +4017,13 @@ class SceneSerializer:
                         "GUI text input caret color",
                     ),
                 ),
+                font=_font(
+                    context,
+                    record.get("font"),
+                    "GUI text input font",
+                ),
+                font_size=_number(record, "font_size", 12),
+                font_style=_gui_font_style(record),
                 **common,
             )
         raise SceneFormatError(
@@ -4271,6 +4740,28 @@ class SceneSerializer:
         if not isinstance(value, str) or not value:
             raise SceneFormatError(f"{name} must be a non-empty string")
         return value
+
+    @staticmethod
+    def _gui_horizontal_anchor(
+        record: Mapping[str, object],
+    ) -> HorizontalAnchor:
+        value = record.get("horizontal_anchor", "left")
+        if value not in {"left", "center", "right", "stretch"}:
+            raise SceneFormatError(
+                "GUI horizontal anchor must be left, center, right, or stretch"
+            )
+        return cast(HorizontalAnchor, value)
+
+    @staticmethod
+    def _gui_vertical_anchor(
+        record: Mapping[str, object],
+    ) -> VerticalAnchor:
+        value = record.get("vertical_anchor", "bottom")
+        if value not in {"bottom", "center", "top", "stretch"}:
+            raise SceneFormatError(
+                "GUI vertical anchor must be bottom, center, top, or stretch"
+            )
+        return cast(VerticalAnchor, value)
 
     @staticmethod
     def _properties(record: Mapping[str, object]) -> Mapping[str, object]:

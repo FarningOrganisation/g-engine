@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import TypeVar
 
 from g import (
-    AnchorLayout,
     Area,
     Button,
     CameraFollow,
@@ -511,7 +510,15 @@ class RaceDirector(Script):
         self.finish = self.scene.require_child("finish line")
         self._spawn_grid()
         if self.game.presentation_enabled:
-            self._status = Label("", font_size=24, width=600, height=80)
+            self._status = Label(
+                "",
+                font_size=24,
+                width=600,
+                height=80,
+                horizontal_anchor="left",
+                vertical_anchor="top",
+                margin=24,
+            )
             self._countdown_label = Label(
                 "",
                 font_size=110,
@@ -519,24 +526,13 @@ class RaceDirector(Script):
                 width=420,
                 height=160,
                 visible=False,
+                horizontal_anchor="center",
+                vertical_anchor="center",
             )
             gui = self.scene.gui
             if isinstance(gui, GUIManager):
-                gui.add(
-                    AnchorLayout(
-                        self._status,
-                        horizontal="left",
-                        vertical="top",
-                        margin=24,
-                    )
-                )
-                gui.add(
-                    AnchorLayout(
-                        self._countdown_label,
-                        horizontal="center",
-                        vertical="center",
-                    )
-                )
+                gui.add(self._status)
+                gui.add(self._countdown_label)
 
     def update(self, delta_time: float) -> None:
         countdown_ready = (

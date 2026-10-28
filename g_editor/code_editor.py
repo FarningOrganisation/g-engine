@@ -6,9 +6,6 @@ import platform
 import shutil
 import subprocess
 
-from g.components import Script
-
-
 def _vscode_command() -> str:
     command = shutil.which("code")
     if command is not None:
@@ -27,7 +24,7 @@ def _vscode_command() -> str:
     )
 
 
-def open_script_in_editor(script_type: type[Script]) -> Path:
+def open_script_in_editor(script_type: type[object]) -> Path:
     try:
         source = inspect.getsourcefile(script_type)
         if source is None:

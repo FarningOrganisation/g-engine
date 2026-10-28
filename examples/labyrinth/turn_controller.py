@@ -40,7 +40,7 @@ class TurnController(Script):
         }
         for ghost in self._ghosts:
             occupied.remove(self._position_key(ghost.game_object.world_position))
-            handle = ghost.take_turn(player_position, occupied)
+            handle = ghost.take_turn(self._player, occupied)
             if handle is not None:
                 handles.append(handle)
             occupied.add(self._position_key(ghost.game_object.world_position))

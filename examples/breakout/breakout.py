@@ -282,18 +282,40 @@ best_label = hud.add_at(
     150,
     190,
 )
-pause_hint = hud.add_at(
-    g.Label(
-        "ESC / P: Pause",
-        font=font,
-        font_size=8,
-        color=(150, 160, 180),
-        width=150,
-        height=20,
-    ),
-    W - 165,
-    8,
+
+
+class LivesHUD(g.UIElementScript):
+    def draw(self, canvas: g.UIDraw) -> None:
+        if state not in {
+            INTRO,
+            PLAYING,
+            PAUSED,
+            CLEARED,
+            GAME_OVER,
+            FINISHED,
+        }:
+            return
+        for index in range(lives):
+            canvas.image(
+                life_image,
+                index * 28,
+                0,
+                width=18,
+                height=18,
+            )
+
+
+lives_hud = hud.add(
+    g.StackLayout(
+        width=160,
+        height=18,
+        horizontal_anchor="left",
+        vertical_anchor="top",
+        margin=(20, 0, 0, 18),
+    )
 )
+lives_hud.add_script(LivesHUD())
+
 
 state = MENU
 current_stage = int(progress["current_stage"])
@@ -400,11 +422,13 @@ main_menu = g.VBox(
     g.Button("Quit", quit, width=260),
     spacing=14,
     padding=24,
+    horizontal_anchor="center",
+    vertical_anchor="center",
 )
 gui.register(
     "Main Menu",
     g.UIView(
-        g.AnchorLayout(main_menu),
+        g.CanvasLayout(main_menu),
         transparent=False,
         modal=True,
         pauses_scene=True,
@@ -507,11 +531,13 @@ chooser_layout = g.VBox(
     g.Button("Back", show_main_menu, width=220, height=38),
     spacing=10,
     padding=12,
+    horizontal_anchor="center",
+    vertical_anchor="center",
 )
 gui.register(
     "Stage Chooser",
     g.UIView(
-        g.AnchorLayout(chooser_layout),
+        g.CanvasLayout(chooser_layout),
         transparent=False,
         modal=True,
         pauses_scene=True,
@@ -549,21 +575,36 @@ pause_menu = g.VBox(
     width=312,
     height=200,
 )
+
+
+class PauseViewScript(g.UIScript):
+    def on_exit(self, next_view: g.UIView | None) -> None:
+        """Resume gameplay when the pause view leaves the stack."""
+        del next_view
+        global state
+        if state == PAUSED:
+            state = PLAYING
+
+
+pause_view = g.UIView(
+    g.CanvasLayout(
+        g.Panel(
+            color=(8, 12, 22, 235),
+            width=360,
+            height=250,
+            horizontal_anchor="center",
+            vertical_anchor="center",
+        ),
+    ),
+    transparent=True,
+    modal=True,
+    pauses_scene=True,
+    theme=theme,
+)
+pause_view.add_script(PauseViewScript())
 gui.register(
     "Pause",
-    g.UIView(
-        g.AnchorLayout(
-            g.Panel(
-                color=(8, 12, 22, 235),
-                width=360,
-                height=250,
-            )
-        ),
-        transparent=True,
-        modal=True,
-        pauses_scene=True,
-        theme=theme,
-    ),
+    pause_view,
 )
 pause_panel = gui.get("Pause").root.children[0]
 if not isinstance(pause_panel, g.Panel):
@@ -589,12 +630,14 @@ game_over_menu = g.VBox(
 gui.register(
     "Game Over",
     g.UIView(
-        g.AnchorLayout(
+        g.CanvasLayout(
             g.Panel(
                 color=(8, 12, 22, 240),
                 width=480,
                 height=300,
-            )
+                horizontal_anchor="center",
+                vertical_anchor="center",
+            ),
         ),
         transparent=True,
         modal=True,
@@ -840,7 +883,6 @@ def lose_life() -> None:
 
 def update_hud() -> None:
     time_label.text = format_time(stage_time)
-    pause_hint.visible = state in {INTRO, PLAYING}
     stage_label.color = (255, 255, 255)
     best_label.color = (255, 255, 255)
     best_label.text = ""
@@ -1007,19 +1049,10 @@ def update(delta_time: float) -> None:
         if intro_time >= 1.65:
             state = PLAYING
     elif state == PLAYING:
-        if (
-            breakout.input.key_just_pressed(g.Key.ESCAPE)
-            or breakout.input.key_just_pressed(g.Key.P)
-        ):
+        if breakout.input.key_just_pressed(g.Key.ESCAPE):
             pause_game()
         else:
             update_playing(delta_time)
-    elif state == PAUSED:
-        if (
-            breakout.input.key_just_pressed(g.Key.ESCAPE)
-            or breakout.input.key_just_pressed(g.Key.P)
-        ):
-            resume_game()
     elif state == CLEARED and breakout.input.key_just_pressed(g.Key.SPACE):
         if single_stage_mode:
             start_stage(current_stage)
@@ -1033,14 +1066,6 @@ def update(delta_time: float) -> None:
 
 
 def draw() -> None:
-    if state in {INTRO, PLAYING, PAUSED, CLEARED, GAME_OVER, FINISHED}:
-        for index in range(lives):
-            life_image.draw(
-                20 + index * 28,
-                H - 36,
-                width=18,
-                height=18,
-            )
     if state == INTRO and intro_awards_life and intro_time < 1.15:
         pulse = 1 + 0.12 * math.sin(intro_time * 12)
         size = 54 * pulse

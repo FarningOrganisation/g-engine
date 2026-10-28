@@ -31397,7 +31397,9 @@
           "z_index": 5,
           "min_width": 0,
           "min_height": 0,
-          "grow": 0,
+          "expand": false,
+          "stretch": false,
+          "grow_weight": 1,
           "margin": [
             0,
             0,
@@ -31430,7 +31432,9 @@
               "z_index": 4,
               "min_width": 0,
               "min_height": 0,
-              "grow": 0,
+              "expand": false,
+              "stretch": false,
+              "grow_weight": 1,
               "margin": [
                 0,
                 0,
@@ -31443,10 +31447,8 @@
               "scale_y": 1,
               "opacity": 255,
               "focusable": false,
-              "type": "anchor",
-              "horizontal": "center",
-              "vertical": "center",
-              "anchor_margin": [
+              "type": "stack",
+              "padding": [
                 0,
                 0,
                 0,
@@ -31465,7 +31467,9 @@
                   "z_index": 3,
                   "min_width": 0,
                   "min_height": 0,
-                  "grow": 0,
+                  "expand": false,
+                  "stretch": false,
+                  "grow_weight": 1,
                   "margin": [
                     0,
                     0,
@@ -31500,7 +31504,9 @@
                       "z_index": 2,
                       "min_width": 0,
                       "min_height": 0,
-                      "grow": 0,
+                      "expand": false,
+                      "stretch": false,
+                      "grow_weight": 1,
                       "margin": [
                         0,
                         0,
@@ -31538,7 +31544,9 @@
                       "z_index": 1,
                       "min_width": 0,
                       "min_height": 0,
-                      "grow": 0,
+                      "expand": false,
+                      "stretch": false,
+                      "grow_weight": 1,
                       "margin": [
                         0,
                         0,
@@ -31598,7 +31606,9 @@
                       "z_index": 0,
                       "min_width": 0,
                       "min_height": 0,
-                      "grow": 0,
+                      "expand": false,
+                      "stretch": false,
+                      "grow_weight": 1,
                       "margin": [
                         0,
                         0,

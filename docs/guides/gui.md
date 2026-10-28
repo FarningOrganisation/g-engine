@@ -3,22 +3,36 @@
 Every scene owns a `GUIManager` with an active default view.
 
 ```python
-from g import Button, Label, VBox
+from g import Button, FontStyle, Label, VBox
 
 # Assume scene and start_game exist.
 scene.gui.add(
     VBox(
-        Label("My Game", font_size=32),
+        Label(
+            "My Game",
+            font_size=32,
+            font_style=FontStyle(bold=True),
+        ),
         Button("Play", on_click=start_game),
         spacing=12,
     )
 )
 ```
 
+`FontStyle` supports `bold`, `italic`, and `stretch` face selection. Pass it
+directly to `Label`, `TextInput`, or `UIDraw.text`; other text controls receive
+it through their style, such as
+`ButtonStyle(font_style=FontStyle(bold=True, italic=True))`. When a font family
+does not provide the requested face, pyglet uses its normal font fallback.
+
 Widgets include labels, images, panels, buttons, toggles, checkboxes, sliders,
 progress bars, dropdowns, text inputs, list views, and scroll views. Layouts
-include vertical and horizontal boxes, grids, anchors, canvas placement, and
-stacking.
+include vertical and horizontal boxes, grids, free canvas placement, and
+stacking. Canvas children support horizontal and vertical anchors directly.
+
+Container content is always drawn above the container's own visuals. A
+widget's `layer` orders it relative to its siblings inside that content;
+nested children do not need to offset their layers above their parent.
 
 ## Status, selection, and image widgets
 
@@ -134,9 +148,14 @@ Modal is a property of `UIView`, not a separate widget. Any GUI tree can be
 placed inside a modal view:
 
 ```python
-from g import AnchorLayout, Button, Label, Panel, UIView, VBox
+from g import Button, CanvasLayout, Label, Panel, UIView, VBox
 
-dialog = Panel(width=420, height=260)
+dialog = Panel(
+    width=420,
+    height=260,
+    horizontal_anchor="center",
+    vertical_anchor="center",
+)
 dialog.add_at(
     VBox(
         Label("Settings"),
@@ -153,13 +172,64 @@ dialog.add_at(
 scene.gui.register(
     "settings",
     UIView(
-        AnchorLayout(dialog),
+        CanvasLayout(dialog),
         transparent=True,
         modal=True,
         pauses_scene=True,
     ),
 )
 ```
+
+## View and element scripts
+
+Use `UIScript` for behavior owned by an entire view, such as wiring menu
+buttons or restoring game state when a pause view exits:
+
+```python
+from g import Button, UIScript
+
+
+class PauseMenu(UIScript):
+    def on_load(self) -> None:
+        resume = self.require_widget("resume", Button)
+        resume.on_click = self.game.scenes.current.gui.pop
+```
+
+`UIScript` receives view load, enter, shown, pause, resume, exit, and unload
+callbacks. Project scripts registered with `scene_ui_script` are serialized
+and can be attached to a UI View in the editor.
+
+Use `UIElementScript` when behavior or drawing belongs to one GUI element.
+Its `draw()` callback receives a `UIDraw` command canvas. Positions are local
+to the element's lower-left corner and use virtual UI pixels:
+
+```python
+from g import UIDraw, UIElementScript
+
+
+class Hearts(UIElementScript):
+    def __init__(self, heart_image, lives) -> None:
+        super().__init__()
+        self.heart_image = heart_image
+        self.lives = lives
+
+    def draw(self, canvas: UIDraw) -> None:
+        for index in range(self.lives):
+            canvas.image(
+                self.heart_image,
+                index * 20,
+                0,
+                width=16,
+                height=16,
+            )
+```
+
+`UIDraw` also provides `rect`, `circle`, `line`, and `text`. Commands are
+cached by order, so scripts may issue them every frame without creating new
+drawables. Custom drawing follows the element's transforms, effective
+opacity and visibility, drawing order, and scroll clipping. Register
+project-owned element scripts with `scene_ui_element_script` to expose their
+annotated fields in the element's Inspector.
 
 ## Styles and input
 

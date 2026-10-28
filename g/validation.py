@@ -66,7 +66,6 @@ _RESOURCE_KEYS = {
     "vertex_shader",
 }
 _GUI_TYPES = {
-    "anchor",
     "button",
     "canvas",
     "grid",
@@ -468,6 +467,29 @@ def _validate_scene_document(
         issues,
     )
     for view_index, view in enumerate(document.ui_views):
+        scripts = view.get("scripts", [])
+        if isinstance(scripts, list):
+            for script_index, script in enumerate(scripts):
+                if not isinstance(script, dict):
+                    continue
+                try:
+                    script_type = script.get("type")
+                    if not isinstance(script_type, str):
+                        raise SceneFormatError(
+                            "serialized UI script type must be a string"
+                        )
+                    scene_types.ui_script_codec_for_name(script_type)
+                except SceneFormatError as error:
+                    issues.append(ValidationIssue(
+                        "type.ui_script",
+                        str(error),
+                        path,
+                        (
+                            f"ui_views[{view_index}]"
+                            f".scripts[{script_index}]"
+                        ),
+                        "Register the UI script before validation.",
+                    ))
         elements = view.get("elements", [])
         if isinstance(elements, list):
             _validate_gui_tree(
@@ -609,6 +631,27 @@ def _validate_gui_tree(
                 location,
                 "Replace the element with a supported editor widget.",
             ))
+        scripts = record.get("scripts", [])
+        if not isinstance(scripts, list):
+            continue
+        for index, script in enumerate(scripts):
+            if not isinstance(script, dict):
+                continue
+            try:
+                script_type = script.get("type")
+                if not isinstance(script_type, str):
+                    raise SceneFormatError(
+                        "serialized UI element script type must be a string"
+                    )
+                scene_types.ui_element_script_codec_for_name(script_type)
+            except SceneFormatError as error:
+                issues.append(ValidationIssue(
+                    "type.ui_element_script",
+                    str(error),
+                    path,
+                    f"{location}.scripts[{index}]",
+                    "Register the element script or remove it.",
+                ))
 
 
 def _validate_prefab(

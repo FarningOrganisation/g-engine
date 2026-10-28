@@ -106,9 +106,11 @@ from .state import (
     GUI_CONTAINER_TYPES,
     new_object_record,
     new_scene_document,
+    layer_gui_elements,
     position,
     set_position,
     walk_object_records,
+    walk_gui_element_records,
 )
 from .trust import ProjectTrustStore
 from .ui import (
@@ -1575,12 +1577,29 @@ class ImGuiEditor(
         self._refresh_assets()
 
     def _begin_create_python_script(
-        self, *, attach_to_selected: bool = False
+        self,
+        *,
+        attach_to_selected: bool = False,
+        template: str | None = None,
     ) -> None:
+        from .script_templates import SCRIPT_TEMPLATES
+
         self._new_script_name = "Player"
-        self._new_script_template = 0
+        self._new_script_template = (
+            SCRIPT_TEMPLATES.index(template)
+            if template is not None
+            else 0
+        )
+        target_identifier = self.state.selected_id
+        if (
+            target_identifier is None
+            and self.state.selected_ui_view is not None
+        ):
+            identifier = self.state.selected_ui_view.get("id")
+            if isinstance(identifier, str):
+                target_identifier = identifier
         self._new_script_object_id = (
-            self.state.selected_id if attach_to_selected else None
+            target_identifier if attach_to_selected else None
         )
         self._new_script_focus_pending = True
         self._popup_to_open = "Create Python Script"
@@ -1605,34 +1624,107 @@ class ImGuiEditor(
                     "trust and load project scripts before attaching them"
                 )
             project.import_scripts()
-            component_types = [
-                component_type
-                for component_type in scene_types.editable_component_types
-                if (
-                    scene_types.component_type_for_name(
+            target_element = (
+                self.state.selected_gui_element
+                if object_identifier is None
+                else None
+            )
+            if object_identifier is not None:
+                for view in self.state.document.ui_views:
+                    candidate = next(
+                        (
+                            element
+                            for element in walk_gui_element_records(
+                                layer_gui_elements(view)
+                            )
+                            if element.get("id") == object_identifier
+                        ),
+                        None,
+                    )
+                    if candidate is None:
+                        continue
+                    view_identifier = view.get("id")
+                    if isinstance(view_identifier, str):
+                        self.state.select_layer(view_identifier)
+                    self.state.select(object_identifier)
+                    target_element = candidate
+                    break
+            target_view = next(
+                (
+                    view
+                    for view in self.state.document.ui_views
+                    if view.get("id") == object_identifier
+                ),
+                self.state.selected_ui_view
+                if object_identifier is None
+                and target_element is None
+                else None,
+            )
+            if target_element is not None:
+                script_types = [
+                    script_type
+                    for script_type
+                    in scene_types.editable_ui_element_script_types
+                    if scene_types.ui_element_script_type_for_name(
+                        script_type
+                    ).__module__ == module
+                ]
+            elif target_view is not None:
+                identifier = target_view.get("id")
+                if isinstance(identifier, str):
+                    self.state.select_layer(identifier)
+                script_types = [
+                    script_type
+                    for script_type
+                    in scene_types.editable_ui_script_types
+                    if scene_types.ui_script_type_for_name(
+                        script_type
+                    ).__module__ == module
+                ]
+            else:
+                script_types = [
+                    component_type
+                    for component_type
+                    in scene_types.editable_component_types
+                    if scene_types.component_type_for_name(
                         component_type
-                    ).__module__
-                    == module
-                )
-            ]
-            if not component_types:
+                    ).__module__ == module
+                ]
+            if not script_types:
                 raise ValueError(
                     f"{path.name} does not define an editor-attachable "
-                    "scene component"
+                    + (
+                        "UI element script"
+                        if target_element is not None
+                        else (
+                            "UI script"
+                            if target_view is not None
+                            else "scene component"
+                        )
+                    )
                 )
-            if len(component_types) > 1:
+            if len(script_types) > 1:
                 raise ValueError(
-                    f"{path.name} defines multiple scene components; "
-                    "use Add Component to choose one"
+                    f"{path.name} defines multiple attachable scripts; "
+                    "use the Inspector to choose one"
                 )
-            if object_identifier is not None:
+            if (
+                object_identifier is not None
+                and target_view is None
+                and target_element is None
+            ):
                 self.state.select(object_identifier)
-            component_type = next(iter(component_types))
-            self.state.add_component(component_type)
+            script_type = next(iter(script_types))
+            if target_element is not None:
+                self.state.add_ui_element_script(script_type)
+            elif target_view is not None:
+                self.state.add_ui_script(script_type)
+            else:
+                self.state.add_component(script_type)
             self.preview.reload()
             self.state.error = None
             self.state.status = (
-                f"Added {component_type} from {path.name}"
+                f"Added {script_type} from {path.name}"
             )
         except (
             OSError,
@@ -2368,7 +2460,6 @@ class ImGuiEditor(
                     ("Vertical Layout", "vbox"),
                     ("Horizontal Layout", "hbox"),
                     ("Grid Layout", "grid"),
-                    ("Anchor Layout", "anchor"),
                 ):
                     if imgui.menu_item(label, "", False)[0]:
                         self.state.select(None)

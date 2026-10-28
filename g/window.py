@@ -219,6 +219,8 @@ class Window:
         )
         if not self._size_explicit:
             self._window.set_size(game.pixel_width, game.pixel_height)
+        if sys.platform == "darwin":
+            self._window.context.update_geometry()
         if self._start_fullscreen:
             self.set_fullscreen(True)
             self._start_fullscreen = False
@@ -536,7 +538,9 @@ class Window:
                             if renderer is not None:
                                 renderer.delete()
                         finally:
-                            self._window.close()
+                            native_window = getattr(self, "_window", None)
+                            if native_window is not None:
+                                native_window.close()
 
     def close(self) -> None:
         """Stop the event loop so engine resources can be cleaned up."""

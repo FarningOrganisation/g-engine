@@ -26,6 +26,7 @@ from .resources import Color, Font, Image as ResourceImage, source_of
 if TYPE_CHECKING:
     from .render_stats import _RenderStatsBuilder
     from .scene import Scene
+    from .ui_script import UIElementScript, UIScript
 
 
 ClickHandler = Callable[[], None]
@@ -36,6 +37,8 @@ DropdownHandler = Callable[[int, str], None]
 ListSelectionHandler = Callable[[int, "Widget"], None]
 Padding = float | tuple[float, float] | tuple[float, float, float, float]
 ImageFit = Literal["contain", "cover", "stretch", "native"]
+HorizontalAnchor = Literal["left", "center", "right", "stretch"]
+VerticalAnchor = Literal["bottom", "center", "top", "stretch"]
 
 
 def _rgba(color: Color) -> tuple[int, int, int, int]:
@@ -49,6 +52,35 @@ def _padding(value: Padding) -> tuple[float, float, float, float]:
         horizontal, vertical = value
         return horizontal, vertical, horizontal, vertical
     return value
+
+
+@dataclass(frozen=True)
+class FontStyle:
+    """Optional font-face variants used by GUI text."""
+
+    bold: bool = False
+    italic: bool = False
+    stretch: bool = False
+
+
+class _StyledTextEntry(PygletTextEntry):
+    def set_font(
+        self,
+        font: Font | None,
+        font_size: float,
+        font_style: FontStyle,
+    ) -> None:
+        self._doc.set_style(
+            0,
+            len(self._doc.text),
+            {
+                "font_name": None if font is None else font.family,
+                "font_size": font_size,
+                "weight": "bold" if font_style.bold else "normal",
+                "italic": font_style.italic,
+                "stretch": font_style.stretch,
+            },
+        )
 
 
 @dataclass(frozen=True)
@@ -70,17 +102,23 @@ class SliderStyle:
 
 @dataclass(frozen=True)
 class TextInputStyle:
-    """Background, text, and caret colors for text inputs.
+    """Background, text, caret, and font settings for text inputs.
 
     Attributes:
         background: Entry background color.
         text_color: Text color.
         caret_color: Caret color.
+        font: Optional font resource.
+        font_size: Font size in points.
+        font_style: Optional font-face variants.
     """
 
     background: Color = (255, 255, 255)
     text_color: Color = (0, 0, 0)
     caret_color: Color = (0, 0, 0)
+    font: Font | None = None
+    font_size: float = 12
+    font_style: FontStyle = FontStyle()
 
 
 @dataclass(frozen=True)
@@ -101,6 +139,7 @@ class CheckboxStyle:
     disabled: Color = (90, 90, 95)
     font: Font | None = None
     font_size: float = 14
+    font_style: FontStyle = FontStyle()
 
 
 @dataclass(frozen=True)
@@ -114,6 +153,7 @@ class DropdownStyle:
     text_color: Color = (255, 255, 255)
     font: Font | None = None
     font_size: float = 14
+    font_style: FontStyle = FontStyle()
 
 
 @dataclass(frozen=True)
@@ -319,6 +359,267 @@ class WidgetAnimationBuilder:
         return handle
 
 
+_UIDrawable = (
+    pyglet.sprite.Sprite
+    | pyglet.shapes.ShapeBase
+    | pyglet.text.Label
+)
+
+
+@dataclass
+class _UIDrawEntry:
+    kind: str
+    drawable: _UIDrawable
+
+
+class UIDraw:
+    """Cached local-coordinate drawing context for a GUI element script."""
+
+    def __init__(
+        self,
+        owner: Widget,
+        batch: pyglet.graphics.Batch,
+        group: pyglet.graphics.Group,
+    ) -> None:
+        self.owner = owner
+        self._batch = batch
+        self._group = group
+        self._entries: list[_UIDrawEntry] = []
+        self._index = 0
+
+    @property
+    def width(self) -> float:
+        """Owning element width in virtual UI pixels."""
+        return self.owner.width
+
+    @property
+    def height(self) -> float:
+        """Owning element height in virtual UI pixels."""
+        return self.owner.height
+
+    def _begin(self) -> None:
+        self._index = 0
+
+    def _finish(self) -> None:
+        for entry in self._entries[self._index:]:
+            entry.drawable.visible = False
+
+    def _delete(self) -> None:
+        for entry in self._entries:
+            entry.drawable.delete()
+        self._entries.clear()
+
+    def _entry(
+        self,
+        kind: str,
+        create: Callable[[], _UIDrawable],
+    ) -> _UIDrawable:
+        index = self._index
+        self._index += 1
+        if index < len(self._entries):
+            entry = self._entries[index]
+            if entry.kind == kind:
+                return entry.drawable
+            entry.drawable.delete()
+            drawable = create()
+            self._entries[index] = _UIDrawEntry(kind, drawable)
+            return drawable
+        drawable = create()
+        self._entries.append(_UIDrawEntry(kind, drawable))
+        return drawable
+
+    def _point(self, x: float, y: float) -> tuple[float, float]:
+        return self.owner._transform_point(
+            self.owner.x + x,
+            self.owner.y + y,
+        )
+
+    def _opacity(self, alpha: int = 255) -> int:
+        return round(alpha * self.owner.effective_opacity / 255)
+
+    def image(
+        self,
+        image: ResourceImage,
+        x: float,
+        y: float,
+        width: float | None = None,
+        height: float | None = None,
+        *,
+        opacity: int = 255,
+    ) -> None:
+        """Draw an image from a local lower-left position."""
+        if not 0 <= opacity <= 255:
+            raise ValueError("UI image opacity must be between 0 and 255")
+        source = source_of(image)
+        if source is None:
+            raise RuntimeError(
+                "cannot draw a UI image when presentation is disabled"
+            )
+        texture = source.get_texture()
+        resolved_width = image.width if width is None else width
+        resolved_height = image.height if height is None else height
+        if resolved_width < 0 or resolved_height < 0:
+            raise ValueError("UI image dimensions must not be negative")
+
+        def create() -> pyglet.sprite.Sprite:
+            return pyglet.sprite.Sprite(
+                texture,
+                batch=self._batch,
+                group=self._group,
+            )
+
+        drawable = self._entry("image", create)
+        assert isinstance(drawable, pyglet.sprite.Sprite)
+        drawable.image = texture
+        left, bottom = self._point(x, y)
+        right, top = self._point(
+            x + resolved_width,
+            y + resolved_height,
+        )
+        drawable.position = min(left, right), min(bottom, top), 0
+        drawable.scale_x = abs(right - left) / max(1, texture.width)
+        drawable.scale_y = abs(top - bottom) / max(1, texture.height)
+        drawable.opacity = self._opacity(opacity)
+        drawable.visible = self.owner.visible_in_hierarchy
+
+    def rect(
+        self,
+        x: float,
+        y: float,
+        width: float,
+        height: float,
+        color: Color = (255, 255, 255),
+    ) -> None:
+        """Draw a filled rectangle from a local lower-left position."""
+        if width < 0 or height < 0:
+            raise ValueError("UI rectangle dimensions must not be negative")
+        rgba = _rgba(color)
+        drawable = self._entry(
+            "rect",
+            lambda: pyglet.shapes.Rectangle(
+                0,
+                0,
+                0,
+                0,
+                batch=self._batch,
+                group=self._group,
+            ),
+        )
+        assert isinstance(drawable, pyglet.shapes.Rectangle)
+        left, bottom = self._point(x, y)
+        right, top = self._point(x + width, y + height)
+        drawable.position = min(left, right), min(bottom, top)
+        drawable.width = abs(right - left)
+        drawable.height = abs(top - bottom)
+        drawable.color = rgba[:3]
+        drawable.opacity = self._opacity(rgba[3])
+        drawable.visible = self.owner.visible_in_hierarchy
+
+    def circle(
+        self,
+        x: float,
+        y: float,
+        radius: float,
+        color: Color = (255, 255, 255),
+    ) -> None:
+        """Draw a filled circle centered at a local position."""
+        if radius < 0:
+            raise ValueError("UI circle radius must not be negative")
+        rgba = _rgba(color)
+        drawable = self._entry(
+            "circle",
+            lambda: pyglet.shapes.Circle(
+                0,
+                0,
+                0,
+                batch=self._batch,
+                group=self._group,
+            ),
+        )
+        assert isinstance(drawable, pyglet.shapes.Circle)
+        center_x, center_y = self._point(x, y)
+        edge_x, _ = self._point(x + radius, y)
+        drawable.position = center_x, center_y
+        drawable.radius = abs(edge_x - center_x)
+        drawable.color = rgba[:3]
+        drawable.opacity = self._opacity(rgba[3])
+        drawable.visible = self.owner.visible_in_hierarchy
+
+    def line(
+        self,
+        start: tuple[float, float],
+        end: tuple[float, float],
+        color: Color = (255, 255, 255),
+        thickness: float = 1,
+    ) -> None:
+        """Draw a line between two local positions."""
+        if thickness < 0:
+            raise ValueError("UI line thickness must not be negative")
+        rgba = _rgba(color)
+        drawable = self._entry(
+            "line",
+            lambda: pyglet.shapes.Line(
+                0,
+                0,
+                0,
+                0,
+                batch=self._batch,
+                group=self._group,
+            ),
+        )
+        assert isinstance(drawable, pyglet.shapes.Line)
+        first = self._point(*start)
+        second = self._point(*end)
+        drawable.position = first
+        drawable.x2, drawable.y2 = second
+        drawable.thickness = thickness * self.owner.ui_scale
+        drawable.color = rgba[:3]
+        drawable.opacity = self._opacity(rgba[3])
+        drawable.visible = self.owner.visible_in_hierarchy
+
+    def text(
+        self,
+        text: str,
+        x: float,
+        y: float,
+        *,
+        font: Font | None = None,
+        font_size: float = 14,
+        font_style: FontStyle = FontStyle(),
+        color: Color = (255, 255, 255),
+    ) -> None:
+        """Draw text from a local lower-left position."""
+        if font_size < 0:
+            raise ValueError("UI text font size must not be negative")
+        rgba = _rgba(color)
+        drawable = self._entry(
+            "text",
+            lambda: pyglet.text.Label(
+                "",
+                anchor_x="left",
+                anchor_y="bottom",
+                batch=self._batch,
+                group=self._group,
+            ),
+        )
+        assert isinstance(drawable, pyglet.text.Label)
+        drawable.text = text
+        drawable.font_name = None if font is None else font.family
+        drawable.font_size = font_size * self.owner.ui_scale
+        drawable.document.set_style(
+            0,
+            len(drawable.document.text),
+            {
+                "weight": "bold" if font_style.bold else "normal",
+                "italic": font_style.italic,
+                "stretch": font_style.stretch,
+            },
+        )
+        drawable.position = (*self._point(x, y), 0)
+        drawable.color = (*rgba[:3], self._opacity(rgba[3]))
+        drawable.visible = self.owner.visible_in_hierarchy
+
+
 class Widget:
     """Base class for a laid-out, interactive GUI element.
 
@@ -327,8 +628,12 @@ class Widget:
         height (float | None): Requested height, or ``None`` to use preferred size.
         min_width (float): Minimum measured width.
         min_height (float): Minimum measured height.
-        grow (float): Relative share of available layout space.
+        expand (bool): Whether flow layouts allocate remaining main-axis space.
+        stretch (bool): Whether layouts fill available cross-axis space.
+        grow_weight (float): Relative share of remaining flow-layout space.
         margin (Padding): Uniform, horizontal/vertical, or four-sided margin.
+        horizontal_anchor (HorizontalAnchor): Canvas horizontal anchor.
+        vertical_anchor (VerticalAnchor): Canvas vertical anchor.
         visible (bool): Whether the widget is visible.
         enabled (bool): Whether the widget accepts input.
         layer (int): Drawing order within its view.
@@ -348,8 +653,12 @@ class Widget:
         height: float | None = None,
         min_width: float = 0,
         min_height: float = 0,
-        grow: float = 0,
+        expand: bool = False,
+        stretch: bool = False,
+        grow_weight: float = 1,
         margin: Padding = 0,
+        horizontal_anchor: HorizontalAnchor = "left",
+        vertical_anchor: VerticalAnchor = "bottom",
         visible: bool = True,
         enabled: bool = True,
         layer: int = 0,
@@ -361,14 +670,24 @@ class Widget:
         """Initialize layout, interaction, and presentation defaults."""
         if width is not None and width < 0 or height is not None and height < 0:
             raise ValueError("widget width and height must not be negative")
-        if min_width < 0 or min_height < 0 or grow < 0:
-            raise ValueError("widget minimums and grow must not be negative")
+        if min_width < 0 or min_height < 0 or grow_weight <= 0:
+            raise ValueError(
+                "widget minimums must not be negative and grow weight must be positive"
+            )
+        if horizontal_anchor not in {"left", "center", "right", "stretch"}:
+            raise ValueError("invalid horizontal anchor")
+        if vertical_anchor not in {"bottom", "center", "top", "stretch"}:
+            raise ValueError("invalid vertical anchor")
         self.requested_width = width
         self.requested_height = height
         self.min_width = min_width
         self.min_height = min_height
-        self.grow = grow
+        self.expand = expand
+        self.stretch = stretch
+        self.grow_weight = grow_weight
         self.margin = _padding(margin)
+        self.horizontal_anchor = horizontal_anchor
+        self.vertical_anchor = vertical_anchor
         self.visible = visible
         self.enabled = enabled
         self.layer = layer
@@ -393,6 +712,76 @@ class Widget:
         self._mounted = False
         self._animations: dict[str, WidgetAnimationHandle] = {}
         self._interaction_state: str | None = None
+        self._scripts: list[UIElementScript] = []
+        self._script_draw_contexts: dict[UIElementScript, UIDraw] = {}
+        self._script_batch: pyglet.graphics.Batch | None = None
+        self._script_group: pyglet.graphics.Group | None = None
+
+    @property
+    def scripts(self) -> tuple[UIElementScript, ...]:
+        """Attached element scripts as an immutable snapshot."""
+        return tuple(self._scripts)
+
+    def add_script(
+        self,
+        script: UIElementScript,
+    ) -> UIElementScript:
+        """Attach an element script."""
+        if script._element is not None:
+            raise ValueError("UI element script is already attached")
+        script._element = self
+        self._scripts.append(script)
+        try:
+            script.on_attach()
+            if (
+                self._mounted
+                and self._script_batch is not None
+                and self._script_group is not None
+            ):
+                self._load_script(script)
+        except Exception:
+            self._scripts.remove(script)
+            script._element = None
+            raise
+        return script
+
+    def remove_script(
+        self,
+        script: UIElementScript,
+    ) -> UIElementScript:
+        """Detach an attached element script."""
+        if script._element is not self:
+            raise ValueError("UI element script does not belong to this element")
+        self._unload_script(script)
+        script.on_detach()
+        self._scripts.remove(script)
+        script._element = None
+        return script
+
+    def _load_script(self, script: UIElementScript) -> None:
+        if script._loaded:
+            return
+        assert self._script_batch is not None
+        assert self._script_group is not None
+        self._script_draw_contexts[script] = UIDraw(
+            self,
+            self._script_batch,
+            self._script_group,
+        )
+        try:
+            script.on_load()
+            script._loaded = True
+        except Exception:
+            self._script_draw_contexts.pop(script)._delete()
+            raise
+
+    def _unload_script(self, script: UIElementScript) -> None:
+        context = self._script_draw_contexts.pop(script, None)
+        if context is not None:
+            context._delete()
+        if script._loaded:
+            script.on_unload()
+            script._loaded = False
 
     @property
     def bounds(self) -> tuple[float, float, float, float]:
@@ -542,10 +931,18 @@ class Widget:
         if self.view is view:
             return
         self.view = view
+        self._script_batch = view.batch
+        self._script_group = view.group_for(
+            self.layer + 1,
+            parent_group,
+        )
         self._create_drawables(
             view.batch,
             view.group_for(self.layer, parent_group),
         )
+        if self._mounted:
+            for script in tuple(self._scripts):
+                self._load_script(script)
 
     def _create_drawables(
         self,
@@ -559,9 +956,27 @@ class Widget:
 
     def _sync_tree(self) -> None:
         self._sync_drawables()
+        for script in tuple(self._scripts):
+            context = self._script_draw_contexts.get(script)
+            if context is None:
+                continue
+            context._begin()
+            if (
+                script._element is self
+                and script._loaded
+                and script.enabled
+                and self.visible_in_hierarchy
+            ):
+                script.draw(context)
+            context._finish()
 
     def _set_mounted(self, mounted: bool) -> None:
         self._mounted = mounted
+        for script in tuple(self._scripts):
+            if mounted and self.view is not None:
+                self._load_script(script)
+            elif not mounted:
+                self._unload_script(script)
         self._sync_tree()
 
     def on_pointer_enter(self) -> None:
@@ -638,6 +1053,14 @@ class Widget:
     def _update_animations(self, delta_time: float) -> None:
         for handle in tuple(self._animations.values()):
             handle._update(delta_time)
+        for script in tuple(self._scripts):
+            if (
+                script._element is self
+                and script._loaded
+                and script.enabled
+                and self.enabled_in_hierarchy
+            ):
+                script.update(delta_time)
         self._sync_drawables()
 
     def _update_animation_tree(self, delta_time: float) -> None:
@@ -786,10 +1209,11 @@ class Container(Widget):
         view: UIView,
         parent_group: pyglet.graphics.Group | None = None,
     ) -> None:
-        self._content_group = parent_group
         super()._bind(view, parent_group)
+        base_group = view.group_for(self.layer, parent_group)
+        self._content_group = pyglet.graphics.Group(parent=base_group)
         for child in self._children:
-            child._bind(view, parent_group)
+            child._bind(view, self._content_group)
 
     def _sync_tree(self) -> None:
         super()._sync_tree()
@@ -802,10 +1226,9 @@ class Container(Widget):
             child._update_animation_tree(delta_time)
 
     def _set_mounted(self, mounted: bool) -> None:
-        self._mounted = mounted
+        super()._set_mounted(mounted)
         for child in self._children:
             child._set_mounted(mounted)
-        self._sync_drawables()
 
     def hit_test(self, x: float, y: float) -> Widget | None:
         """Return the topmost hit child, or this container if hit."""
@@ -859,19 +1282,31 @@ class StackLayout(Container):
         for child in self.children:
             margin_left, margin_bottom, margin_right, margin_top = child.margin
             desired_width, desired_height = child.measure(width, height)
+            available_width = max(
+                0, width - left - right - margin_left - margin_right
+            )
+            available_height = max(
+                0, height - bottom - top - margin_bottom - margin_top
+            )
             child_width = (
-                max(0, width - left - right - margin_left - margin_right)
-                if child.grow
-                else min(desired_width, width - left - right)
+                available_width
+                if child.stretch
+                else min(desired_width, available_width)
             )
             child_height = (
-                max(0, height - bottom - top - margin_bottom - margin_top)
-                if child.grow
-                else min(desired_height, height - bottom - top)
+                available_height
+                if child.stretch
+                else min(desired_height, available_height)
             )
             child.arrange(
-                x + left + (width - left - right - child_width) / 2,
-                y + bottom + (height - bottom - top - child_height) / 2,
+                x
+                + left
+                + margin_left
+                + (available_width - child_width) / 2,
+                y
+                + bottom
+                + margin_bottom
+                + (available_height - child_height) / 2,
                 child_width,
                 child_height,
             )
@@ -963,14 +1398,53 @@ class CanvasLayout(Container):
     def arrange(
         self, x: float, y: float, width: float, height: float
     ) -> None:
-        """Arrange children at their configured canvas coordinates."""
+        """Arrange children from canvas anchors and virtual-pixel offsets."""
         Widget.arrange(self, x, y, width, height)
         for child in self.children:
             child_x, child_y = self._positions[child]
-            child_width, child_height = child.measure(width, height)
+            desired_width, desired_height = child.measure(width, height)
+            left, bottom, right, top = child.margin
+            if child.horizontal_anchor == "stretch":
+                arranged_x = x + left
+                child_width = max(0, width - left - right)
+            else:
+                child_width = min(
+                    desired_width,
+                    max(0, width - left - right),
+                )
+                if child.horizontal_anchor == "left":
+                    arranged_x = x + left + child_x
+                elif child.horizontal_anchor == "right":
+                    arranged_x = x + width - right - child_width - child_x
+                else:
+                    arranged_x = (
+                        x
+                        + (width - child_width) / 2
+                        + child_x
+                        + (left - right) / 2
+                    )
+            if child.vertical_anchor == "stretch":
+                arranged_y = y + bottom
+                child_height = max(0, height - bottom - top)
+            else:
+                child_height = min(
+                    desired_height,
+                    max(0, height - bottom - top),
+                )
+                if child.vertical_anchor == "bottom":
+                    arranged_y = y + bottom + child_y
+                elif child.vertical_anchor == "top":
+                    arranged_y = y + height - top - child_height - child_y
+                else:
+                    arranged_y = (
+                        y
+                        + (height - child_height) / 2
+                        + child_y
+                        + (bottom - top) / 2
+                    )
             child.arrange(
-                x + child_x,
-                y + child_y,
+                arranged_x,
+                arranged_y,
                 child_width,
                 child_height,
             )
@@ -1024,12 +1498,40 @@ class LinearLayout(Container):
         spacing = self.spacing * max(0, len(sizes) - 1)
         if self.vertical:
             return (
-                max((size[0] for size in sizes), default=0) + left + right,
-                sum(size[1] for size in sizes) + spacing + bottom + top,
+                max(
+                    (
+                        size[0] + child.margin[0] + child.margin[2]
+                        for child, size in zip(self.children, sizes)
+                    ),
+                    default=0,
+                )
+                + left
+                + right,
+                sum(
+                    size[1] + child.margin[1] + child.margin[3]
+                    for child, size in zip(self.children, sizes)
+                )
+                + spacing
+                + bottom
+                + top,
             )
         return (
-            sum(size[0] for size in sizes) + spacing + left + right,
-            max((size[1] for size in sizes), default=0) + bottom + top,
+            sum(
+                size[0] + child.margin[0] + child.margin[2]
+                for child, size in zip(self.children, sizes)
+            )
+            + spacing
+            + left
+            + right,
+            max(
+                (
+                    size[1] + child.margin[1] + child.margin[3]
+                    for child, size in zip(self.children, sizes)
+                ),
+                default=0,
+            )
+            + bottom
+            + top,
         )
 
     def arrange(
@@ -1050,16 +1552,31 @@ class LinearLayout(Container):
         main_sizes = [
             size[1] if self.vertical else size[0] for size in measured
         ]
-        total_grow = sum(child.grow for child in self.children)
+        margins_main = [
+            (
+                child.margin[1] + child.margin[3]
+                if self.vertical
+                else child.margin[0] + child.margin[2]
+            )
+            for child in self.children
+        ]
+        total_grow = sum(
+            child.grow_weight for child in self.children if child.expand
+        )
         remaining = max(
             0,
             available_main
             - sum(main_sizes)
+            - sum(margins_main)
             - self.spacing * max(0, len(self.children) - 1),
         )
         if total_grow:
             main_sizes = [
-                size + remaining * child.grow / total_grow
+                (
+                    size + remaining * child.grow_weight / total_grow
+                    if child.expand
+                    else size
+                )
                 for child, size in zip(self.children, main_sizes)
             ]
         cursor = y + height - top if self.vertical else x + left
@@ -1073,8 +1590,16 @@ class LinearLayout(Container):
                 available_cross
                 - (margin_left + margin_right if self.vertical else margin_bottom + margin_top),
             )
-            if child.grow:
-                cross_size = available_cross
+            if child.stretch:
+                cross_size = max(
+                    0,
+                    available_cross
+                    - (
+                        margin_left + margin_right
+                        if self.vertical
+                        else margin_bottom + margin_top
+                    ),
+                )
             if self.alignment == "start":
                 cross_position = (
                     x + left + margin_left
@@ -1088,18 +1613,38 @@ class LinearLayout(Container):
                     else y + height - top - cross_size - margin_top
                 )
             else:
+                cross_margin_start = (
+                    margin_left if self.vertical else margin_bottom
+                )
+                cross_margin_end = (
+                    margin_right if self.vertical else margin_top
+                )
+                usable_cross = max(
+                    0,
+                    available_cross
+                    - cross_margin_start
+                    - cross_margin_end,
+                )
                 cross_position = (
-                    x + left + (available_cross - cross_size) / 2
+                    x
+                    + left
+                    + cross_margin_start
+                    + (usable_cross - cross_size) / 2
                     if self.vertical
-                    else y + bottom + (available_cross - cross_size) / 2
+                    else y
+                    + bottom
+                    + cross_margin_start
+                    + (usable_cross - cross_size) / 2
                 )
             if self.vertical:
+                cursor -= margin_top
                 cursor -= main_size
                 child.arrange(cross_position, cursor, cross_size, main_size)
-                cursor -= self.spacing
+                cursor -= margin_bottom + self.spacing
             else:
+                cursor += margin_left
                 child.arrange(cursor, cross_position, main_size, cross_size)
-                cursor += main_size + self.spacing
+                cursor += main_size + margin_right + self.spacing
 
 
 class VBox(LinearLayout):
@@ -1112,77 +1657,6 @@ class HBox(LinearLayout):
     """Arrange children horizontally from left to right."""
 
     vertical = False
-
-
-class AnchorLayout(Container):
-    """Position one child against selected horizontal and vertical anchors.
-
-    Args:
-        child (Widget | None): Optional initial child.
-        horizontal (str): ``"left"``, ``"center"``, or ``"right"`` alignment.
-        vertical (str): ``"bottom"``, ``"center"``, or ``"top"`` alignment.
-        margin (Padding): Inner spacing around the child.
-        **kwargs (Any): Options forwarded to :class:`Container`.
-    """
-
-    def __init__(
-        self,
-        child: Widget | None = None,
-        *,
-        horizontal: str = "center",
-        vertical: str = "center",
-        margin: Padding = 0,
-        **kwargs,
-    ) -> None:
-        """Initialize an anchored single-child layout."""
-        children = (child,) if child is not None else ()
-        super().__init__(*children, **kwargs)
-        self.horizontal = horizontal
-        self.vertical = vertical
-        self.anchor_margin = _padding(margin)
-
-    def add(self, widget: WidgetType) -> WidgetType:
-        """Add the layout's only child.
-
-        Raises:
-            ValueError: If this layout already contains a child.
-        """
-        if self.children:
-            raise ValueError("anchor layout can contain only one child")
-        return super().add(widget)
-
-    def preferred_size(self) -> tuple[float, float]:
-        """Return the child's preferred size plus anchor margins."""
-        if not self.children:
-            left, bottom, right, top = self.anchor_margin
-            return left + right, bottom + top
-        child_width, child_height = self.children[0].measure(
-            float("inf"), float("inf")
-        )
-        left, bottom, right, top = self.anchor_margin
-        return child_width + left + right, child_height + bottom + top
-
-    def arrange(
-        self, x: float, y: float, width: float, height: float
-    ) -> None:
-        """Place the child against its horizontal and vertical anchors."""
-        super().arrange(x, y, width, height)
-        if not self.children:
-            return
-        child = self.children[0]
-        child_width, child_height = child.measure(width, height)
-        left, bottom, right, top = self.anchor_margin
-        child_x = {
-            "left": x + left,
-            "center": x + (width - child_width) / 2,
-            "right": x + width - right - child_width,
-        }[self.horizontal]
-        child_y = {
-            "bottom": y + bottom,
-            "center": y + (height - child_height) / 2,
-            "top": y + height - top - child_height,
-        }[self.vertical]
-        child.arrange(child_x, child_y, child_width, child_height)
 
 
 class GridLayout(Container):
@@ -1271,6 +1745,7 @@ class Label(Widget):
         text (str): Initial text.
         font (Font | None): Optional font resource.
         font_size (float | None): Font size in points.
+        font_style (FontStyle | None): Optional font-face variants.
         color (Color | None): Text RGB or RGBA color.
         style (LabelStyle | None): Optional style overriding theme defaults.
         align (str): Horizontal text alignment.
@@ -1287,6 +1762,7 @@ class Label(Widget):
         *,
         font: Font | None = None,
         font_size: float | None = None,
+        font_style: FontStyle | None = None,
         color: Color | None = None,
         style: LabelStyle | None = None,
         align: str = "center",
@@ -1301,13 +1777,22 @@ class Label(Widget):
         self._text = text
         self.font = font if font is not None else resolved.font
         self.font_size = font_size if font_size is not None else resolved.font_size
+        self.font_style = (
+            font_style if font_style is not None else resolved.font_style
+        )
         self.color = color if color is not None else resolved.color
         self.align: Literal["left", "center", "right"] = cast(
             Literal["left", "center", "right"],
             align,
         )
         self.multiline = multiline
-        self._uses_theme = style is None and font is None and font_size is None and color is None
+        self._uses_theme = (
+            style is None
+            and font is None
+            and font_size is None
+            and font_style is None
+            and color is None
+        )
         self._label: pyglet.text.Label | None = None
 
     @property
@@ -1334,6 +1819,7 @@ class Label(Widget):
             style = view.theme.label
             self.font = style.font
             self.font_size = style.font_size
+            self.font_style = style.font_style
             self.color = style.color
         super()._bind(view, parent_group)
 
@@ -1348,6 +1834,9 @@ class Label(Widget):
             self.text,
             font_name=None if self.font is None else self.font.family,
             font_size=self.font_size,
+            weight="bold" if self.font_style.bold else "normal",
+            italic=self.font_style.italic,
+            stretch=self.font_style.stretch,
             color=self.color,
             anchor_x=self.align,
             anchor_y="center",
@@ -1497,11 +1986,13 @@ class LabelStyle:
     Attributes:
         font: Optional font resource.
         font_size: Font size in points.
+        font_style: Optional font-face variants.
         color: Text RGB or RGBA color.
     """
 
     font: Font | None = None
     font_size: float = 12
+    font_style: FontStyle = FontStyle()
     color: Color = (255, 255, 255)
 
 
@@ -1528,6 +2019,7 @@ class ButtonStyle:
         text_color: Label color.
         font: Optional font resource.
         font_size: Label font size in points.
+        font_style: Optional font-face variants.
     """
 
     background: Color = (55, 65, 85)
@@ -1537,6 +2029,7 @@ class ButtonStyle:
     text_color: Color = (255, 255, 255)
     font: Font | None = None
     font_size: float = 16
+    font_style: FontStyle = FontStyle()
 
 
 @dataclass(frozen=True)
@@ -1626,6 +2119,9 @@ class Button(Widget):
                 None if self.style.font is None else self.style.font.family
             ),
             font_size=self.style.font_size,
+            weight="bold" if self.style.font_style.bold else "normal",
+            italic=self.style.font_style.italic,
+            stretch=self.style.font_style.stretch,
             color=self.style.text_color,
             anchor_x="center",
             anchor_y="center",
@@ -2168,6 +2664,9 @@ class Checkbox(Widget):
                 None if self.style.font is None else self.style.font.family
             ),
             font_size=self.style.font_size,
+            weight="bold" if self.style.font_style.bold else "normal",
+            italic=self.style.font_style.italic,
+            stretch=self.style.font_style.stretch,
             color=self.style.text_color,
             anchor_x="left",
             anchor_y="center",
@@ -2335,6 +2834,9 @@ class Dropdown(Widget):
             "",
             font_name=font_name,
             font_size=self.style.font_size,
+            weight="bold" if self.style.font_style.bold else "normal",
+            italic=self.style.font_style.italic,
+            stretch=self.style.font_style.stretch,
             color=self.style.text_color,
             anchor_x="left",
             anchor_y="center",
@@ -2345,6 +2847,9 @@ class Dropdown(Widget):
             "v",
             font_name=font_name,
             font_size=self.style.font_size,
+            weight="bold" if self.style.font_style.bold else "normal",
+            italic=self.style.font_style.italic,
+            stretch=self.style.font_style.stretch,
             color=self.style.text_color,
             anchor_x="center",
             anchor_y="center",
@@ -2362,6 +2867,11 @@ class Dropdown(Widget):
                     option,
                     font_name=font_name,
                     font_size=self.style.font_size,
+                    weight=(
+                        "bold" if self.style.font_style.bold else "normal"
+                    ),
+                    italic=self.style.font_style.italic,
+                    stretch=self.style.font_style.stretch,
                     color=self.style.text_color,
                     anchor_x="left",
                     anchor_y="center",
@@ -2546,6 +3056,9 @@ class TextInput(Widget):
         color (Color | None): Optional background color.
         text_color (Color | None): Optional text color.
         caret_color (Color | None): Optional caret color.
+        font (Font | None): Optional font resource.
+        font_size (float | None): Font size in points.
+        font_style (FontStyle | None): Optional font-face variants.
         style (TextInputStyle | None): Optional style; otherwise uses the view theme.
         width (float | None): Requested width.
         height (float | None): Requested height.
@@ -2560,6 +3073,9 @@ class TextInput(Widget):
         color: Color | None = None,
         text_color: Color | None = None,
         caret_color: Color | None = None,
+        font: Font | None = None,
+        font_size: float | None = None,
+        font_style: FontStyle | None = None,
         style: TextInputStyle | None = None,
         width: float | None = 200,
         height: float | None = 28,
@@ -2578,13 +3094,23 @@ class TextInput(Widget):
         self.caret_color = (
             caret_color if caret_color is not None else resolved.caret_color
         )
+        self.font = font if font is not None else resolved.font
+        self.font_size = (
+            font_size if font_size is not None else resolved.font_size
+        )
+        self.font_style = (
+            font_style if font_style is not None else resolved.font_style
+        )
         self._uses_theme = (
             style is None
             and color is None
             and text_color is None
             and caret_color is None
+            and font is None
+            and font_size is None
+            and font_style is None
         )
-        self._entry: PygletTextEntry | None = None
+        self._entry: _StyledTextEntry | None = None
 
     def _bind(
         self,
@@ -2596,6 +3122,9 @@ class TextInput(Widget):
             self.color = style.background
             self.text_color = style.text_color
             self.caret_color = style.caret_color
+            self.font = style.font
+            self.font_size = style.font_size
+            self.font_style = style.font_style
         super()._bind(view, parent_group)
 
     def preferred_size(self) -> tuple[float, float]:
@@ -2603,7 +3132,7 @@ class TextInput(Widget):
         return 200, 28
 
     def _create_drawables(self, batch, group) -> None:
-        self._entry = PygletTextEntry(
+        self._entry = _StyledTextEntry(
             self.text,
             0,
             0,
@@ -2614,9 +3143,14 @@ class TextInput(Widget):
             batch=batch,
             group=group,
         )
+        self._entry.set_font(
+            self.font,
+            self.font_size,
+            self.font_style,
+        )
         self._entry.set_handler("on_commit", self._on_commit)
 
-    def _on_commit(self, entry: PygletTextEntry, text: str) -> None:
+    def _on_commit(self, entry: _StyledTextEntry, text: str) -> None:
         del entry
         self.text = text
         if self.view is not None and self.view.manager is not None:
@@ -3232,6 +3766,99 @@ class UIView:
         self.offset_x = 0.0
         self.offset_y = 0.0
         self._loaded = False
+        self._scripts: list[UIScript] = []
+
+    @property
+    def scripts(self) -> tuple[UIScript, ...]:
+        """Attached UI scripts as an immutable snapshot."""
+        return tuple(self._scripts)
+
+    def add_script(self, script: UIScript) -> UIScript:
+        """Attach a UI script to this view."""
+        if script._view is not None:
+            raise ValueError("UI script is already attached")
+        script._view = self
+        self._scripts.append(script)
+        try:
+            script.on_attach()
+            if self._loaded:
+                script.on_load()
+                script._loaded = True
+        except Exception:
+            self._scripts.remove(script)
+            script._view = None
+            raise
+        return script
+
+    def remove_script(self, script: UIScript) -> UIScript:
+        """Detach an attached UI script."""
+        if script._view is not self:
+            raise ValueError("UI script does not belong to this view")
+        if script._loaded:
+            script.on_unload()
+            script._loaded = False
+        script.on_detach()
+        self._scripts.remove(script)
+        script._view = None
+        return script
+
+    def _widgets(self) -> tuple[Widget, ...]:
+        widgets: list[Widget] = []
+
+        def visit(widget: Widget) -> None:
+            widgets.append(widget)
+            if isinstance(widget, Container):
+                for child in widget.children:
+                    visit(child)
+
+        visit(self.root)
+        return tuple(widgets)
+
+    def get_widget(
+        self,
+        identifier: str,
+        widget_type: type[WidgetType] = Widget,
+    ) -> WidgetType | None:
+        """Return a widget by stable ID when it has the expected type."""
+        widget = next(
+            (
+                candidate
+                for candidate in self._widgets()
+                if candidate.id == identifier
+            ),
+            None,
+        )
+        return widget if isinstance(widget, widget_type) else None
+
+    def require_widget(
+        self,
+        identifier: str,
+        widget_type: type[WidgetType] = Widget,
+    ) -> WidgetType:
+        """Return a required widget by stable ID and expected type."""
+        widget = self.get_widget(identifier, widget_type)
+        if widget is None:
+            raise LookupError(
+                f"{self.name} requires {widget_type.__name__} "
+                f"with ID {identifier!r}"
+            )
+        return widget
+
+    def find_widget(
+        self,
+        name: str,
+        widget_type: type[WidgetType] = Widget,
+    ) -> WidgetType | None:
+        """Return the first named widget with the expected type."""
+        return next(
+            (
+                candidate
+                for candidate in self._widgets()
+                if candidate.name == name
+                and isinstance(candidate, widget_type)
+            ),
+            None,
+        )
 
     @property
     def theme(self) -> UITheme:
@@ -3337,8 +3964,54 @@ class UIView:
         pass
 
     def update(self, delta_time: float) -> None:
-        """Advance widget animations for this view."""
+        """Advance widget animations and attached scripts for this view."""
         self.root._update_animation_tree(delta_time)
+        for script in tuple(self._scripts):
+            if script._view is self and script._loaded and script.enabled:
+                script.update(delta_time)
+
+    def _dispatch_load(self) -> None:
+        self.on_load()
+        for script in tuple(self._scripts):
+            script.on_load()
+            script._loaded = True
+
+    def _dispatch_enter(self, previous: UIView | None) -> None:
+        self.on_enter(previous)
+        for script in tuple(self._scripts):
+            if script.enabled:
+                script.on_enter(previous)
+
+    def _dispatch_shown(self) -> None:
+        self.on_shown()
+        for script in tuple(self._scripts):
+            if script.enabled:
+                script.on_shown()
+
+    def _dispatch_pause(self) -> None:
+        self.on_pause()
+        for script in tuple(self._scripts):
+            if script.enabled:
+                script.on_pause()
+
+    def _dispatch_resume(self) -> None:
+        self.on_resume()
+        for script in tuple(self._scripts):
+            if script.enabled:
+                script.on_resume()
+
+    def _dispatch_exit(self, next_view: UIView | None) -> None:
+        self.on_exit(next_view)
+        for script in tuple(self._scripts):
+            if script.enabled:
+                script.on_exit(next_view)
+
+    def _dispatch_unload(self) -> None:
+        self.on_unload()
+        for script in tuple(self._scripts):
+            if script._loaded:
+                script.on_unload()
+                script._loaded = False
 
     def focusable_widgets(self) -> tuple[Widget, ...]:
         """Return visible, enabled focusable widgets in tree order."""
@@ -3658,7 +4331,7 @@ class GUIManager:
             raise ValueError("cannot unregister an active GUI view")
         del self._views[name]
         if view._loaded:
-            view.on_unload()
+            view._dispatch_unload()
             view._loaded = False
         return view
 
@@ -3800,14 +4473,14 @@ class GUIManager:
 
     def _replace_now(self, target: UIView, *, shown: bool) -> UIView:
         outgoing = self._stack.pop()
-        outgoing.on_exit(target)
+        outgoing._dispatch_exit(target)
         self._stack.append(target)
         self._enter(target, outgoing, shown)
         return target
 
     def _push_now(self, target: UIView, *, shown: bool) -> UIView:
         previous = self.current
-        previous.on_pause()
+        previous._dispatch_pause()
         self._stack.append(target)
         self._enter(target, previous, shown)
         return target
@@ -3815,21 +4488,21 @@ class GUIManager:
     def _pop_now(self, *, shown: bool) -> UIView:
         outgoing = self._stack.pop()
         incoming = self.current
-        outgoing.on_exit(incoming)
-        incoming.on_resume()
+        outgoing._dispatch_exit(incoming)
+        incoming._dispatch_resume()
         if shown:
-            incoming.on_shown()
+            incoming._dispatch_shown()
         return incoming
 
     def _enter(
         self, view: UIView, previous: UIView | None, shown: bool
     ) -> None:
         if not view._loaded:
-            view.on_load()
+            view._dispatch_load()
             view._loaded = True
-        view.on_enter(previous)
+        view._dispatch_enter(previous)
         if shown:
-            view.on_shown()
+            view._dispatch_shown()
 
     @property
     def visible_views(self) -> tuple[UIView, ...]:
@@ -3860,7 +4533,7 @@ class GUIManager:
                 self.current.offset_y = 0
                 self.current.invalidate_layout()
                 if transition.incoming is not None:
-                    transition.incoming.on_shown()
+                    transition.incoming._dispatch_shown()
             else:
                 offset_x, offset_y = transition.offset
                 self.current.offset_x = offset_x

@@ -141,9 +141,14 @@ class FullscreenWindowTests(unittest.TestCase):
         game = Game(800, 600)
         window.show_game(game)
         native_window.return_value.set_size.assert_called_once_with(800, 600)
+        native_window.return_value.context.update_geometry.assert_called_once_with()
         controller.return_value.set_fullscreen.assert_called_once_with(True)
         window.show_game(game)
         controller.return_value.set_fullscreen.assert_called_once_with(True)
+        self.assertEqual(
+            native_window.return_value.context.update_geometry.call_count,
+            2,
+        )
 
     def make_window(self):
         window = Window.__new__(Window)

@@ -53,6 +53,64 @@ class Player(Script):
 Public annotated fields appear in the Inspector and participate in
 serialization. The registration ID should remain stable after scenes use it.
 
+For behavior owned by a UI view, create an **Empty UI Script** instead:
+
+```python
+from g import Button, UIScript, scene_ui_script
+
+
+@scene_ui_script("my_game.MainMenu")
+class MainMenu(UIScript):
+    def on_load(self) -> None:
+        play = self.require_widget("play-button", Button)
+        play.on_click = self.start_game
+
+    def start_game(self) -> None:
+        self.game.scenes.switch("game")
+```
+
+UI scripts follow view load, enter, pause, resume, exit, and unload events.
+Widget references use stable element IDs rather than hierarchy traversal.
+
+For behavior and custom drawing owned by one GUI element, create an
+**Empty UI Element Script**. Attach it to the selected element in the
+Inspector. Its `draw()` method receives a cached `UIDraw` canvas whose origin
+is the element's lower-left corner:
+
+```python
+from g import UIDraw, UIElementScript, scene_ui_element_script
+
+
+@scene_ui_element_script("my_game.HealthHUD")
+class HealthHUD(UIElementScript):
+    hearts: int = 3
+
+    def on_load(self) -> None:
+        self.heart = self.resources.load_image("sprites/heart.png")
+
+    def draw(self, canvas: UIDraw) -> None:
+        for index in range(self.hearts):
+            canvas.image(self.heart, index * 20, 0, 16, 16)
+```
+
+Element scripts can also issue local rectangle, circle, line, and text
+commands. The resulting drawables follow the element's visibility, opacity,
+transforms, layer, and scroll clipping.
+
+## Layout UI
+
+UI dimensions and offsets use the project's virtual pixels. Canvas children
+can anchor horizontally to left, center, right, or stretch, and vertically to
+bottom, center, top, or stretch. A stretched axis uses the element's margins
+as edge insets; a non-stretched axis can use automatic content size or a fixed
+size.
+
+Use Vertical and Horizontal layouts for menus and rows, Overlay for elements
+sharing an area, and Grid for slot-based interfaces. Flow-layout children can
+expand into remaining main-axis space and independently stretch across the
+other axis. Minimum sizes, grow weights, and visual transform fields are
+available under the Inspector's advanced or collapsed sections.
+
 !!! warning "Project trust"
     Loading project scripts imports Python modules and executes their code
     with your user permissions. Only trust projects you would otherwise run.

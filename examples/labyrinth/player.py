@@ -21,6 +21,25 @@ def is_walkable(game_object: g.GameObject, position: g.Vec2) -> bool:
 class Player(Script):
     """Grid-based player controlled by the scene turn controller."""
 
+    max_health: float = 3.0
+    health: float = 3.0
+
+    def on_ready(self) -> None:
+        """Validate and clamp the player's starting health."""
+        if self.max_health <= 0:
+            raise ValueError("max_health must be positive")
+        self.health = max(0.0, min(self.health, self.max_health))
+
+        self.sprite_renderer = self.require_component(g.SpriteRenderer)
+
+    def take_damage(self, amount: float = 0.5) -> bool:
+        """Remove health and return whether any damage was applied."""
+        if amount < 0:
+            raise ValueError("damage must not be negative")
+        previous = self.health
+        self.health = max(0.0, self.health - amount)
+        return self.health < previous
+
     def requested_step(self) -> GridStep | None:
         """Return the first grid move requested during this frame."""
         bindings = (
@@ -52,4 +71,5 @@ class Player(Script):
             (-1, 0): 180,
             (1, 0): 0,
         }[step]
+        self.sprite_renderer.flip_y = not self.sprite_renderer.flip_y
         return True

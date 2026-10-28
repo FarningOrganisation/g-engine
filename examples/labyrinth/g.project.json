@@ -18,7 +18,8 @@
   "script_modules": [
     "player",
     "ghost",
-    "turn_controller"
+    "turn_controller",
+    "h_u_d_health"
   ],
   "export": {
     "name": "Game",

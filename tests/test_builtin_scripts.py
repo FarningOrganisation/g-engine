@@ -137,17 +137,50 @@ class BuiltinScriptTests(unittest.TestCase):
                 project = ProjectConfig.create(root).with_module(module)
                 try:
                     project.import_scripts()
-                    self.assertEqual(_component_group(f"{module}.Player"), "Scripts")
                     state = EditorState()
-                    state.add_object("rectangle")
-                    state.add_component(f"{module}.Player")
+                    if template == "Empty UI Script":
+                        view = state.document.ui_views[0]
+                        identifier = view["id"]
+                        assert isinstance(identifier, str)
+                        state.select_layer(identifier)
+                        state.add_ui_script(f"{module}.Player")
+                    elif template == "Empty UI Element Script":
+                        view = state.document.ui_views[0]
+                        identifier = view["id"]
+                        assert isinstance(identifier, str)
+                        state.select_layer(identifier)
+                        element = state.add_gui_element("label")
+                        state.add_ui_element_script(
+                            f"{module}.Player"
+                        )
+                    else:
+                        self.assertEqual(
+                            _component_group(f"{module}.Player"),
+                            "Scripts",
+                        )
+                        state.add_object("rectangle")
+                        state.add_component(f"{module}.Player")
                     game = Game(320, 180)
                     scene = SceneSerializer().restore(game, state.document, asset_root=root)
                     game.scenes.add("test", scene)
                     game.scenes.switch("test")
                     game._start()
                     game._update(1 / 60)
-                    if template == "Platformer Player":
+                    if template == "Empty UI Script":
+                        self.assertEqual(
+                            type(scene.gui.default.scripts[0]).__name__,
+                            "Player",
+                        )
+                    elif template == "Empty UI Element Script":
+                        self.assertEqual(
+                            type(
+                                scene.gui.default.root.children[
+                                    0
+                                ].scripts[0]
+                            ).__name__,
+                            "Player",
+                        )
+                    elif template == "Platformer Player":
                         self.assertIsNotNone(scene.objects[0].get_component(PlatformerMotor))
                     elif template == "Top-Down Player":
                         self.assertIsNotNone(scene.objects[0].get_component(TopDownMotor))

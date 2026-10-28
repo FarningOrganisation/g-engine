@@ -50,6 +50,7 @@ from g_editor.application import (
     run_editor,
 )
 from g_editor.prefab import PrefabDocument
+from g_editor.splash import center_window
 from g_editor.state import layer_objects, position
 from g_editor.ui import (
     AssetField,
@@ -66,6 +67,15 @@ from g_editor.ui.fields import FieldResult
 
 
 class ImGuiEditorTests(unittest.TestCase):
+    @patch("g_editor.splash.sys.platform", "darwin")
+    def test_centering_refreshes_macos_drawable_geometry(self) -> None:
+        window = Mock()
+
+        center_window(window)
+
+        window._center_window.assert_called_once_with()
+        window.context.update_geometry.assert_called_once_with()
+
     def test_project_validation_uses_unsaved_open_scene(self) -> None:
         from g import ProjectConfig
 
@@ -968,6 +978,89 @@ class ImGuiEditorTests(unittest.TestCase):
         )
         self.assertIsNone(self.editor.state.error)
 
+    def test_registered_element_script_drop_attaches_to_gui_element(
+        self,
+    ) -> None:
+        self.editor.state.dirty = False
+        self.editor._close()
+        self._project_temporary = TemporaryDirectory()
+        root = Path(self._project_temporary.name)
+        self.editor = ImGuiEditor(asset_root=root, visible=False)
+        view = self.editor.state.document.ui_views[0]
+        view_identifier = view["id"]
+        assert isinstance(view_identifier, str)
+        self.editor.state.select_layer(view_identifier)
+        element = self.editor.state.add_gui_element("label")
+        identifier = str(element["id"])
+        with patch.object(
+            self.editor._trust_store,
+            "is_trusted",
+            return_value=True,
+        ):
+            script = self.editor._create_python_script(
+                "HealthHUD",
+                template="Empty UI Element Script",
+            )
+            self.editor._attach_project_script(script, identifier)
+
+        scripts = element.get("scripts")
+        assert isinstance(scripts, list)
+        self.assertEqual(
+            [script.get("type") for script in scripts],
+            ["health_h_u_d.HealthHUD"],
+        )
+        self.assertIsNone(self.editor.state.error)
+
+    def test_gui_element_inspector_always_offers_new_script(self) -> None:
+        from g_editor.script_templates import SCRIPT_TEMPLATES
+
+        view = self.editor.state.document.ui_views[0]
+        view_identifier = view["id"]
+        assert isinstance(view_identifier, str)
+        self.editor.state.select_layer(view_identifier)
+        element = self.editor.state.add_gui_element("label")
+        identifier = str(element["id"])
+
+        def choose_new(label: str, *args: object) -> tuple[bool, bool]:
+            del args
+            return label == "New Script", False
+
+        with (
+            patch("g_editor.panels.inspector.imgui.separator"),
+            patch(
+                "g_editor.panels.inspector.imgui.button",
+                return_value=False,
+            ) as button,
+            patch(
+                "g_editor.panels.inspector.imgui.begin_popup",
+                return_value=True,
+            ),
+            patch(
+                "g_editor.panels.inspector.imgui.menu_item",
+                side_effect=choose_new,
+            ),
+            patch("g_editor.panels.inspector.imgui.end_popup"),
+            patch.object(self.editor, "_reload_changed_scripts"),
+        ):
+            self.editor._draw_add_ui_element_script()
+
+        button.assert_called_once_with(
+            "Add Script",
+            imgui.ImVec2(-1, 0),
+        )
+        self.assertEqual(
+            SCRIPT_TEMPLATES[self.editor._new_script_template],
+            "Empty UI Element Script",
+        )
+        self.assertEqual(
+            self.editor._new_script_object_id,
+            identifier,
+        )
+        self.assertEqual(
+            self.editor._popup_to_open,
+            "Create Python Script",
+        )
+
     def test_script_reload_failure_logs_to_console_and_success_clears_only_its_error(self) -> None:
         from g.project import ProjectImportError
 
@@ -1076,7 +1169,7 @@ class ImGuiEditorTests(unittest.TestCase):
             with patch.object(self.editor._trust_store, "is_trusted", return_value=True):
                 self.editor._begin_create_python_script(attach_to_selected=True)
                 self.editor._new_script_name = "TemplatePlayer"
-                self.editor._new_script_template = 1
+                self.editor._new_script_template = 2
                 original = imgui.button
 
                 def create(label, size=imgui.ImVec2(0, 0)):

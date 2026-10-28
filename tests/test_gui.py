@@ -3,11 +3,13 @@ import unittest
 from pyglet.window import key
 
 from g import (
-    AnchorLayout,
     Button,
     CanvasLayout,
     Checkbox,
+    CheckboxStyle,
     Dropdown,
+    DropdownStyle,
+    FontStyle,
     Game,
     GridLayout,
     HBox,
@@ -26,8 +28,12 @@ from g import (
     UIImage,
     UIFade,
     UISlide,
+    UIScript,
+    UIElementScript,
+    UIDraw,
     UIView,
     VBox,
+    Widget,
 )
 from g.resources import Image
 
@@ -44,6 +50,126 @@ class GUIWidgetTests(unittest.TestCase):
         self.assertIs(label.view, self.gui.default)
         self.assertIs(self.gui.current, self.gui.default)
 
+    def test_container_children_use_nested_content_groups(self) -> None:
+        grandchild = Widget(layer=9)
+        child = Panel(layer=-3)
+        child.add(grandchild)
+        parent = Panel(layer=7)
+        parent.add(child)
+
+        self.gui.add(parent)
+
+        parent_base = self.gui.default.group_for(
+            7,
+            self.gui.default.root._content_group,
+        )
+        child_base = self.gui.default.group_for(
+            -3,
+            parent._content_group,
+        )
+        self.assertIsNotNone(parent._content_group)
+        self.assertIs(parent._content_group.parent, parent_base)
+        self.assertIsNotNone(child._content_group)
+        self.assertIs(child._content_group.parent, child_base)
+        self.assertIs(
+            grandchild._script_group.parent,
+            child._content_group,
+        )
+
+    def test_font_style_applies_to_all_text_widgets(self) -> None:
+        font_style = FontStyle(bold=True, italic=True, stretch=True)
+        label = self.gui.add(Label("Label", font_style=font_style))
+        button = self.gui.add(
+            Button("Button", style=ButtonStyle(font_style=font_style))
+        )
+        checkbox = self.gui.add(
+            Checkbox(
+                "Checkbox",
+                style=CheckboxStyle(font_style=font_style),
+            )
+        )
+        dropdown = self.gui.add(
+            Dropdown(
+                ["Option"],
+                style=DropdownStyle(font_style=font_style),
+            )
+        )
+        text_input = self.gui.add(
+            TextInput("Input", font_style=font_style)
+        )
+
+        labels = [
+            label._label,
+            button._label,
+            checkbox._label,
+            dropdown._label,
+            dropdown._arrow,
+            *dropdown._option_labels,
+        ]
+        for rendered in labels:
+            assert rendered is not None
+            self.assertEqual(
+                rendered.document.get_style("weight"),
+                "bold",
+            )
+            self.assertTrue(
+                rendered.document.get_style("italic")
+            )
+            self.assertTrue(
+                rendered.document.get_style("stretch")
+            )
+        assert text_input._entry is not None
+        document = text_input._entry._doc
+        self.assertEqual(document.get_style("weight"), "bold")
+        self.assertTrue(document.get_style("italic"))
+        self.assertTrue(document.get_style("stretch"))
+
+    def test_ui_script_follows_view_lifecycle_and_updates_while_scene_paused(
+        self,
+    ) -> None:
+        events: list[str] = []
+        paused = [True]
+
+        class TrackingUIScript(UIScript):
+            def on_load(self) -> None:
+                events.append("load")
+
+            def on_enter(self, previous: UIView | None) -> None:
+                del previous
+                events.append("enter")
+
+            def on_pause(self) -> None:
+                events.append("pause")
+
+            def on_resume(self) -> None:
+                events.append("resume")
+
+            def on_exit(self, next_view: UIView | None) -> None:
+                del next_view
+                paused[0] = False
+
+            def update(self, delta_time: float) -> None:
+                del delta_time
+                events.append("update")
+
+        self.gui.default.add_script(TrackingUIScript())
+        pause = self.gui.register(
+            "pause",
+            UIView(pauses_scene=True),
+        )
+        pause.add_script(TrackingUIScript())
+
+        self.gui.push("pause")
+        self.game.scenes.current._update(0.1)
+        self.gui.on_key_press(key.ESCAPE, 0)
+
+        self.assertEqual(
+            events,
+            ["load", "pause", "load", "enter", "update", "resume"],
+        )
+        self.assertFalse(paused[0])
+        self.assertIs(self.gui.current, self.gui.default)
+
     def test_removing_widget_unmounts_its_drawables(self) -> None:
         button = self.gui.add(Button("Remove"))
         self.gui.default._layout()
@@ -58,13 +184,77 @@ class GUIWidgetTests(unittest.TestCase):
         self.assertFalse(background.visible)
         self.assertIsNone(self.gui._target_at(button.x, button.y))
 
-    def test_vbox_and_anchor_layout_children(self) -> None:
+    def test_ui_element_script_uses_local_coordinates_and_lifecycle(
+        self,
+    ) -> None:
+        events: list[str] = []
+
+        class TrackingElementScript(UIElementScript):
+            draw_shape = True
+
+            def on_attach(self) -> None:
+                events.append("attach")
+
+            def on_load(self) -> None:
+                events.append("load")
+
+            def update(self, delta_time: float) -> None:
+                events.append(f"update:{delta_time}")
+
+            def draw(self, canvas: UIDraw) -> None:
+                events.append("draw")
+                if self.draw_shape:
+                    canvas.rect(5, 7, 10, 12, (255, 0, 0, 128))
+
+            def on_unload(self) -> None:
+                events.append("unload")
+
+            def on_detach(self) -> None:
+                events.append("detach")
+
+        label = self.gui.default.root.add_at(
+            Label("", width=30, height=20),
+            20,
+            30,
+        )
+        label.offset_x = 3
+        label.opacity = 128
+        script = label.add_script(TrackingElementScript())
+
+        self.gui._update(0.25)
+        self.gui.default._draw()
+
+        context = label._script_draw_contexts[script]
+        drawable = context._entries[0].drawable
+        self.assertEqual(drawable.position, (28, 37))
+        self.assertEqual(drawable.opacity, 64)
+        self.assertEqual(
+            events,
+            ["attach", "load", "update:0.25", "draw"],
+        )
+
+        script.draw_shape = False
+        self.gui.default._draw()
+        self.assertFalse(drawable.visible)
+        self.gui.remove(label)
+        label.remove_script(script)
+        self.assertEqual(events[-2:], ["unload", "detach"])
+
+    def test_canvas_anchors_center_a_vbox(self) -> None:
         first = Button("First", width=100, height=30)
         second = Button("Second", width=120, height=40)
-        column = VBox(first, second, spacing=10)
+        column = VBox(
+            first,
+            second,
+            spacing=10,
+            horizontal_anchor="center",
+            vertical_anchor="center",
+        )
+        canvas = CanvasLayout()
+        canvas.add(column)
         view = self.gui.register(
             "menu",
-            UIView(AnchorLayout(column)),
+            UIView(canvas),
         )
         self.gui.replace("menu")
 
@@ -76,8 +266,18 @@ class GUIWidgetTests(unittest.TestCase):
         self.assertEqual(first.x + first.width / 2, 200)
         self.assertEqual(second.x + second.width / 2, 200)
 
-        with self.assertRaisesRegex(ValueError, "only one child"):
-            view.root.add(Label("Extra"))
+    def test_canvas_stretch_anchors_use_margins_as_edge_insets(self) -> None:
+        panel = Panel(
+            height=40,
+            horizontal_anchor="stretch",
+            vertical_anchor="top",
+            margin=(10, 0, 20, 15),
+        )
+        canvas = CanvasLayout(panel)
+
+        canvas.arrange(0, 0, 400, 300)
+
+        self.assertEqual(panel.bounds, (10, 245, 380, 285))
 
     def test_hbox_and_grid_layout_arrange_children(self) -> None:
         left = Label("L", width=20, height=10)
@@ -91,6 +291,27 @@ class GUIWidgetTests(unittest.TestCase):
         grid.arrange(0, 0, 106, 104)
         self.assertEqual(widgets[1].x - (widgets[0].x + widgets[0].width), 6)
         self.assertEqual(widgets[0].y - (widgets[2].y + widgets[2].height), 4)
+
+    def test_flow_layout_expand_and_cross_axis_stretch_are_independent(
+        self,
+    ) -> None:
+        fixed = Label("Fixed", width=20, height=10)
+        flexible = Label(
+            "Flexible",
+            width=20,
+            height=10,
+            expand=True,
+            stretch=True,
+            margin=(5, 2, 7, 3),
+        )
+        column = VBox(fixed, flexible)
+
+        column.arrange(0, 0, 100, 100)
+
+        self.assertEqual(flexible.width, 88)
+        self.assertEqual(flexible.height, 85)
+        self.assertEqual(flexible.x, 5)
+        self.assertEqual(flexible.y, 2)
 
     def test_canvas_layout_free_positions_widgets(self) -> None:
         panel = Label("Panel", width=120, height=40)

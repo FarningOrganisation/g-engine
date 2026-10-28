@@ -164,6 +164,7 @@ class InspectorPanel(EditorPanel):
                 self._draw_selected_tile_inspector()
             elif gui_element is not None:
                 self._draw_gui_element_inspector(gui_element)
+                self._draw_gui_element_scripts(gui_element)
             elif record is None:
                 self._draw_scene_inspector()
                 imgui.separator()
@@ -307,6 +308,15 @@ class InspectorPanel(EditorPanel):
                 self.state.set_layer_value(key_name, value)
             imgui.text_disabled(help_text)
 
+        scripts = view.setdefault("scripts", [])
+        if not isinstance(scripts, list):
+            self.state.error = "UI view scripts must be an array"
+            return
+        for index, script in enumerate(tuple(scripts)):
+            if isinstance(script, dict):
+                self._draw_ui_script_inspector(index, script)
+        self._draw_add_ui_script()
+
         imgui.separator()
         elements = view.get("elements")
         count = len(elements) if isinstance(elements, list) else 0
@@ -314,6 +324,359 @@ class InspectorPanel(EditorPanel):
         imgui.text_disabled(
             "Use the GUI hierarchy panel to add and select elements."
         )
+
+    def _draw_ui_script_inspector(
+        self,
+        index: int,
+        script: dict[str, JsonValue],
+    ) -> None:
+        self._draw_ui_behavior_inspector(
+            index,
+            script,
+            element_script=False,
+        )
+
+    def _draw_ui_behavior_inspector(
+        self,
+        index: int,
+        script: dict[str, JsonValue],
+        *,
+        element_script: bool,
+    ) -> None:
+        script_type = str(script.get("type", ""))
+        try:
+            codec = (
+                scene_types.ui_element_script_codec_for_name(script_type)
+                if element_script
+                else scene_types.ui_script_codec_for_name(script_type)
+            )
+        except SceneFormatError as error:
+            imgui.separator_text(
+                "Missing Element Script"
+                if element_script
+                else "Missing UI Script"
+            )
+            imgui.text_wrapped(str(error))
+            if imgui.button(
+                f"Remove##{'ui-element-script' if element_script else 'ui-script'}-{index}"
+            ):
+                if element_script:
+                    self.state.remove_ui_element_script(index)
+                else:
+                    self.state.remove_ui_script(index)
+            return
+        label = codec.display_name or codec.value_type.__name__
+        properties = script.get("properties")
+        owner = (
+            self.state.selected_gui_element
+            if element_script
+            else self.state.selected_ui_view
+        )
+        owner_identifier = (
+            str(owner.get("id", "ui"))
+            if owner is not None
+            else "ui"
+        )
+        kind = "ui-element-script" if element_script else "ui-script"
+        imgui.push_style_var(
+            imgui.StyleVar_.window_padding,
+            imgui.ImVec2(10, 10),
+        )
+        try:
+            visible = imgui.begin_child(
+                f"##{kind}-card-{owner_identifier}-{index}",
+                imgui.ImVec2(0, 0),
+                _flag(imgui.ChildFlags_.borders)
+                | _flag(imgui.ChildFlags_.auto_resize_y)
+                | _flag(
+                    imgui.ChildFlags_.always_use_window_padding
+                ),
+                _flag(imgui.WindowFlags_.no_scrollbar)
+                | _flag(imgui.WindowFlags_.no_scroll_with_mouse),
+            )
+            try:
+                if visible:
+                    self._draw_ui_behavior_contents(
+                        index,
+                        script_type,
+                        label,
+                        codec.value_type,
+                        codec.fields,
+                        codec.builtin,
+                        properties,
+                        owner_identifier,
+                        element_script=element_script,
+                    )
+            finally:
+                imgui.end_child()
+        finally:
+            imgui.pop_style_var()
+
+    def _draw_ui_behavior_contents(
+        self,
+        index: int,
+        script_type: str,
+        label: str,
+        value_type: type[object],
+        fields: tuple[str, ...],
+        builtin: bool,
+        properties: JsonValue | None,
+        owner_identifier: str,
+        *,
+        element_script: bool,
+    ) -> None:
+        kind = "ui-element-script" if element_script else "ui-script"
+        enabled = (
+            bool(properties.get("enabled", True))
+            if isinstance(properties, dict)
+            else True
+        )
+        header_key = f"{kind}:{owner_identifier}:{script_type}"
+        opened = self._component_open.get(header_key, True)
+        available_width = max(
+            120.0,
+            imgui.get_content_region_avail().x,
+        )
+        spacing = imgui.get_style().item_spacing.x
+        control_width = imgui.get_frame_height()
+        label_width = max(
+            40.0,
+            available_width - control_width * 2 - spacing * 2,
+        )
+        if not enabled:
+            imgui.push_style_color(
+                imgui.Col_.text,
+                imgui.get_style_color_vec4(
+                    imgui.Col_.text_disabled
+                ),
+            )
+        imgui.push_style_var(
+            imgui.StyleVar_.button_text_align,
+            imgui.ImVec2(0, 0.5),
+        )
+        header_clicked = imgui.button(
+            (
+                icons_fontawesome_6.ICON_FA_CHEVRON_DOWN
+                if opened
+                else icons_fontawesome_6.ICON_FA_CHEVRON_RIGHT
+            )
+            + f"  {label}  {icons_fontawesome_6.ICON_FA_CODE}"
+            + f"##{kind}-{index}",
+            imgui.ImVec2(label_width, 0),
+        )
+        imgui.pop_style_var()
+        if not enabled:
+            imgui.pop_style_color()
+        context_requested = imgui.is_item_clicked(
+            _flag(imgui.MouseButton_.right)
+        )
+        if header_clicked:
+            opened = not opened
+            self._component_open[header_key] = opened
+        imgui.same_line()
+        enabled_changed, enabled = imgui.checkbox(
+            f"##{kind}-enabled-{index}",
+            enabled,
+        )
+        context_requested = context_requested or imgui.is_item_clicked(
+            _flag(imgui.MouseButton_.right)
+        )
+        imgui.same_line()
+        actions_clicked = icon_button(
+            icons_fontawesome_6.ICON_FA_ELLIPSIS,
+            f"{kind}-actions-{index}",
+            f"{label} script — actions",
+            size=imgui.ImVec2(control_width, control_width),
+        )
+        context_requested = context_requested or imgui.is_item_clicked(
+            _flag(imgui.MouseButton_.right)
+        )
+        if enabled_changed:
+            try:
+                if element_script:
+                    self.state.set_ui_element_script_value(
+                        index,
+                        "enabled",
+                        enabled,
+                    )
+                else:
+                    self.state.set_ui_script_value(
+                        index,
+                        "enabled",
+                        enabled,
+                    )
+            except (ValueError, SceneFormatError) as error:
+                self.state.error = str(error)
+        popup_id = f"Script Actions##{kind}-{index}"
+        if context_requested or actions_clicked:
+            imgui.open_popup(popup_id)
+        if self._draw_ui_behavior_actions(
+            popup_id,
+            index,
+            script_type,
+            value_type,
+            builtin=builtin,
+            element_script=element_script,
+        ):
+            return
+        if not opened:
+            return
+        if not isinstance(properties, dict):
+            imgui.text_colored(
+                imgui.ImVec4(1.0, 0.35, 0.3, 1.0),
+                (
+                    "Element script properties must be an object"
+                    if element_script
+                    else "UI script properties must be an object"
+                ),
+            )
+            return
+        imgui.indent(10)
+        try:
+            self._draw_ui_behavior_properties(
+                index,
+                value_type,
+                fields,
+                properties,
+                element_script=element_script,
+            )
+        finally:
+            imgui.unindent(10)
+
+    def _draw_ui_behavior_properties(
+        self,
+        index: int,
+        value_type: type[object],
+        fields: tuple[str, ...],
+        properties: dict[str, JsonValue],
+        *,
+        element_script: bool,
+    ) -> None:
+        kind = "ui-element-script" if element_script else "ui-script"
+        metadata = inspector_fields(value_type)
+        for name in fields:
+            value = properties.get(name)
+            field = metadata.get(name)
+            field_label = (
+                field.label
+                if field is not None and field.label
+                else _component_field_label(name)
+            )
+            changed, value = self._property_widget(
+                f"{field_label}##{kind}-{index}-{name}",
+                value,
+                f"{kind}:{index}:{name}",
+                field=field,
+            )
+            if changed:
+                try:
+                    if element_script:
+                        self.state.set_ui_element_script_value(
+                            index,
+                            name,
+                            value,
+                        )
+                    else:
+                        self.state.set_ui_script_value(
+                            index,
+                            name,
+                            value,
+                        )
+                except (ValueError, SceneFormatError) as error:
+                    self.state.error = str(error)
+
+    def _draw_ui_behavior_actions(
+        self,
+        popup_id: str,
+        index: int,
+        script_type: str,
+        value_type: type[object],
+        *,
+        builtin: bool,
+        element_script: bool,
+    ) -> bool:
+        if not imgui.begin_popup(popup_id):
+            return False
+        if not builtin:
+            if imgui.menu_item(
+                "Open Script in VS Code",
+                "",
+                False,
+            )[0]:
+                self._open_ui_behavior_script(
+                    script_type,
+                    value_type,
+                )
+            imgui.separator()
+        if imgui.menu_item(
+            "Reset to Defaults",
+            "",
+            False,
+        )[0]:
+            if element_script:
+                self.state.reset_ui_element_script(index)
+            else:
+                self.state.reset_ui_script(index)
+        imgui.separator()
+        remove_selected = imgui.menu_item(
+            "Remove Script",
+            "",
+            False,
+        )[0]
+        if remove_selected:
+            if element_script:
+                self.state.remove_ui_element_script(index)
+            else:
+                self.state.remove_ui_script(index)
+        imgui.end_popup()
+        return remove_selected
+
+    def _open_ui_behavior_script(
+        self,
+        script_type: str,
+        value_type: type[object],
+    ) -> None:
+        try:
+            path = open_script_in_editor(value_type)
+        except ValueError as error:
+            self.state.error = str(error)
+        else:
+            self.state.status = (
+                f"Opened {path.name} in VS Code ({script_type})"
+            )
+            self.state.error = None
+
+    def _draw_add_ui_script(self) -> None:
+        imgui.separator()
+        if imgui.button("Add UI Script", imgui.ImVec2(-1, 0)):
+            imgui.open_popup("Add UI Script Menu")
+        if not imgui.begin_popup("Add UI Script Menu"):
+            return
+        self._reload_changed_scripts()
+        if imgui.menu_item("New UI Script", "", False)[0]:
+            self._begin_create_python_script(
+                attach_to_selected=True,
+                template="Empty UI Script",
+            )
+        try:
+            available = self.state.available_ui_script_types
+        except SceneFormatError as error:
+            self.state.error = str(error)
+            imgui.end_popup()
+            return
+        if available:
+            imgui.separator()
+        elif self._project_trust_pending:
+            imgui.text_disabled("Trust and load project scripts first")
+        for script_type in available:
+            codec = scene_types.ui_script_codec_for_name(script_type)
+            label = codec.display_name or codec.value_type.__name__
+            if imgui.menu_item(label, "", False)[0]:
+                try:
+                    self.state.add_ui_script(script_type)
+                except (ValueError, SceneFormatError) as error:
+                    self.state.error = str(error)
+        imgui.end_popup()
 
     def _draw_gui_element_inspector(
         self,
@@ -336,88 +699,13 @@ class InspectorPanel(EditorPanel):
             )
             if changed:
                 self.state.set_gui_element_value(key_name, value)
-        if self.state.gui_element_is_free_positioned(element):
-            position_fields = (("X", "x"), ("Y", "y"))
-            for label, key_name in position_fields:
-                raw_value = element.get(key_name, 0)
-                value = (
-                    float(raw_value)
-                    if isinstance(raw_value, (int, float))
-                    and not isinstance(raw_value, bool)
-                    else 0.0
-                )
-                changed, value = self._float_property(
-                    label,
-                    value,
-                    speed=1,
-                )
-                if changed:
-                    self.state.set_gui_element_value(key_name, value)
-        else:
-            imgui.text_disabled("Position controlled by parent layout")
-        for label, key_name in (
-            ("Width", "width"),
-            ("Height", "height"),
-        ):
-            raw_value = element.get(key_name, 0)
-            value = (
-                float(raw_value)
-                if isinstance(raw_value, (int, float))
-                and not isinstance(raw_value, bool)
-                else 0.0
-            )
-            changed, value = self._float_property(
-                label,
-                value,
-                speed=1,
-            )
-            if changed and value >= 1:
-                self.state.set_gui_element_value(key_name, value)
-        for label, key_name in (
-            ("Minimum Width", "min_width"),
-            ("Minimum Height", "min_height"),
-            ("Grow", "grow"),
-        ):
-            raw_value = element.get(key_name, 0)
-            value = (
-                float(raw_value)
-                if isinstance(raw_value, (int, float))
-                and not isinstance(raw_value, bool)
-                else 0.0
-            )
-            changed, value = self._float_property(
-                label,
-                value,
-                speed=0.1,
-            )
-            if changed and value >= 0:
-                self.state.set_gui_element_value(key_name, value)
-        self._draw_gui_box_values(element, "margin", "Margin")
-        for label, key_name, default in (
-            ("Offset X", "offset_x", 0.0),
-            ("Offset Y", "offset_y", 0.0),
-            ("Scale X", "scale_x", 1.0),
-            ("Scale Y", "scale_y", 1.0),
-            ("Opacity", "opacity", 255.0),
-        ):
-            raw_value = element.get(key_name, default)
-            value = (
-                float(raw_value)
-                if isinstance(raw_value, (int, float))
-                and not isinstance(raw_value, bool)
-                else default
-            )
-            changed, value = self._float_property(
-                label,
-                value,
-                speed=0.05 if "Scale" in label else 1,
-            )
-            maximum = 255 if key_name == "opacity" else None
-            if changed and value >= 0 and (
-                maximum is None or value <= maximum
-            ):
-                self.state.set_gui_element_value(key_name, value)
+        self._draw_gui_layout_inspector(element)
         element_type = element.get("type")
+        if not imgui.collapsing_header(
+            "Content & Appearance",
+            _flag(imgui.TreeNodeFlags_.default_open),
+        ):
+            return
         if element_type in {
             "label",
             "button",
@@ -437,6 +725,7 @@ class InspectorPanel(EditorPanel):
             "toggle",
             "checkbox",
             "dropdown",
+            "text_input",
         }:
             font = element.get("font")
             self._draw_asset_reference_field(
@@ -463,6 +752,20 @@ class InspectorPanel(EditorPanel):
                     "font_size",
                     font_size,
                 )
+            for label, key_name in (
+                ("Bold", "font_bold"),
+                ("Italic", "font_italic"),
+                ("Stretched", "font_stretch"),
+            ):
+                changed, enabled = self._bool_property(
+                    label,
+                    bool(element.get(key_name, False)),
+                )
+                if changed:
+                    self.state.set_gui_element_value(
+                        key_name,
+                        enabled,
+                    )
         if element_type in {"toggle", "checkbox"}:
             changed, value = self._bool_property(
                 "Value",
@@ -740,38 +1043,6 @@ class InspectorPanel(EditorPanel):
                         key_name,
                         spacing,
                     )
-        if element_type == "anchor":
-            horizontal_values = ["left", "center", "right"]
-            vertical_values = ["bottom", "center", "top"]
-            for label, key_name, values in (
-                (
-                    "Horizontal Anchor",
-                    "horizontal",
-                    horizontal_values,
-                ),
-                (
-                    "Vertical Anchor",
-                    "vertical",
-                    vertical_values,
-                ),
-            ):
-                current = str(element.get(key_name, "center"))
-                index = values.index(current) if current in values else 1
-                changed, index = self._choice_property(
-                    label,
-                    index,
-                    values,
-                )
-                if changed:
-                    self.state.set_gui_element_value(
-                        key_name,
-                        values[index],
-                    )
-            self._draw_gui_box_values(
-                element,
-                "anchor_margin",
-                "Anchor Margin",
-            )
         color_keys = {
             "panel": (("Color", "color"),),
             "label": (("Color", "color"),),
@@ -826,6 +1097,261 @@ class InspectorPanel(EditorPanel):
             changed, color = self._color_widget(label, color)
             if changed:
                 self.state.set_gui_element_value(key_name, color)
+
+    def _draw_gui_element_scripts(
+        self,
+        element: dict[str, JsonValue],
+    ) -> None:
+        scripts = element.setdefault("scripts", [])
+        if not isinstance(scripts, list):
+            self.state.error = "GUI element scripts must be an array"
+            return
+        for index, script in enumerate(tuple(scripts)):
+            if isinstance(script, dict):
+                self._draw_ui_element_script_inspector(index, script)
+        self._draw_add_ui_element_script()
+
+    def _draw_ui_element_script_inspector(
+        self,
+        index: int,
+        script: dict[str, JsonValue],
+    ) -> None:
+        self._draw_ui_behavior_inspector(
+            index,
+            script,
+            element_script=True,
+        )
+
+    def _draw_add_ui_element_script(self) -> None:
+        imgui.separator()
+        if imgui.button("Add Script", imgui.ImVec2(-1, 0)):
+            imgui.open_popup("Add GUI Element Script Menu")
+        if not imgui.begin_popup("Add GUI Element Script Menu"):
+            return
+        self._reload_changed_scripts()
+        if imgui.menu_item("New Script", "", False)[0]:
+            self._begin_create_python_script(
+                attach_to_selected=True,
+                template="Empty UI Element Script",
+            )
+        try:
+            available = self.state.available_ui_element_script_types
+        except SceneFormatError as error:
+            self.state.error = str(error)
+            imgui.end_popup()
+            return
+        if available:
+            imgui.separator()
+        elif self._project_trust_pending:
+            imgui.text_disabled("Trust and load project scripts first")
+        for script_type in available:
+            codec = scene_types.ui_element_script_codec_for_name(
+                script_type
+            )
+            label = codec.display_name or codec.value_type.__name__
+            if imgui.menu_item(label, "", False)[0]:
+                try:
+                    self.state.add_ui_element_script(script_type)
+                except (ValueError, SceneFormatError) as error:
+                    self.state.error = str(error)
+        imgui.end_popup()
+
+    def _draw_gui_layout_inspector(
+        self,
+        element: dict[str, JsonValue],
+    ) -> None:
+        if imgui.collapsing_header(
+            "Layout",
+            _flag(imgui.TreeNodeFlags_.default_open),
+        ):
+            free_positioned = self.state.gui_element_is_free_positioned(
+                element
+            )
+            if free_positioned:
+                self._draw_gui_anchor_fields(element)
+            else:
+                imgui.text_disabled("Position controlled by parent layout")
+                parent = self.state.gui_element_parent(element)
+                parent_type = (
+                    str(parent.get("type"))
+                    if parent is not None
+                    else ""
+                )
+                flow_fields = (
+                    (("Expand", "expand"), ("Stretch", "stretch"))
+                    if parent_type in {"vbox", "hbox"}
+                    else (
+                        (("Stretch", "stretch"),)
+                        if parent_type == "stack"
+                        else ()
+                    )
+                )
+                for label, key_name in flow_fields:
+                    changed, value = self._bool_property(
+                        label,
+                        bool(element.get(key_name, False)),
+                    )
+                    if changed:
+                        self.state.set_gui_element_value(key_name, value)
+            horizontal = str(element.get("horizontal_anchor", "left"))
+            vertical = str(element.get("vertical_anchor", "bottom"))
+            if not free_positioned or horizontal != "stretch":
+                self._draw_gui_size_field(element, "Width", "width")
+            if not free_positioned or vertical != "stretch":
+                self._draw_gui_size_field(element, "Height", "height")
+            self._draw_gui_box_values(element, "margin", "Margin")
+
+        if imgui.collapsing_header("Transform"):
+            for label, key_name, default in (
+                ("Offset X", "offset_x", 0.0),
+                ("Offset Y", "offset_y", 0.0),
+                ("Scale X", "scale_x", 1.0),
+                ("Scale Y", "scale_y", 1.0),
+                ("Opacity", "opacity", 255.0),
+            ):
+                raw_value = element.get(key_name, default)
+                value = (
+                    float(raw_value)
+                    if isinstance(raw_value, (int, float))
+                    and not isinstance(raw_value, bool)
+                    else default
+                )
+                changed, value = self._float_property(
+                    label,
+                    value,
+                    speed=0.05 if "Scale" in label else 1,
+                )
+                maximum = 255 if key_name == "opacity" else None
+                if changed and value >= 0 and (
+                    maximum is None or value <= maximum
+                ):
+                    self.state.set_gui_element_value(key_name, value)
+
+        if imgui.collapsing_header("Advanced Layout"):
+            for label, key_name in (
+                ("Minimum Width", "min_width"),
+                ("Minimum Height", "min_height"),
+            ):
+                raw_value = element.get(key_name, 0)
+                value = (
+                    float(raw_value)
+                    if isinstance(raw_value, (int, float))
+                    and not isinstance(raw_value, bool)
+                    else 0.0
+                )
+                changed, value = self._float_property(
+                    label,
+                    value,
+                    speed=0.1,
+                )
+                if changed and value >= 0:
+                    self.state.set_gui_element_value(key_name, value)
+            if bool(element.get("expand", False)):
+                raw_weight = element.get("grow_weight", 1)
+                weight = (
+                    float(raw_weight)
+                    if isinstance(raw_weight, (int, float))
+                    and not isinstance(raw_weight, bool)
+                    else 1.0
+                )
+                changed, weight = self._float_property(
+                    "Grow Weight",
+                    weight,
+                    speed=0.1,
+                )
+                if changed and weight > 0:
+                    self.state.set_gui_element_value(
+                        "grow_weight",
+                        weight,
+                    )
+
+    def _draw_gui_anchor_fields(
+        self,
+        element: dict[str, JsonValue],
+    ) -> None:
+        horizontal_values = ["left", "center", "right", "stretch"]
+        vertical_values = ["bottom", "center", "top", "stretch"]
+        for label, key_name, values, default in (
+            (
+                "Horizontal Anchor",
+                "horizontal_anchor",
+                horizontal_values,
+                "left",
+            ),
+            (
+                "Vertical Anchor",
+                "vertical_anchor",
+                vertical_values,
+                "bottom",
+            ),
+        ):
+            current = str(element.get(key_name, default))
+            index = values.index(current) if current in values else 0
+            changed, index = self._choice_property(
+                label,
+                index,
+                values,
+            )
+            if changed:
+                self.state.set_gui_element_value(
+                    key_name,
+                    values[index],
+                )
+        horizontal = str(element.get("horizontal_anchor", "left"))
+        vertical = str(element.get("vertical_anchor", "bottom"))
+        for label, key_name, visible in (
+            ("Horizontal Offset", "x", horizontal != "stretch"),
+            ("Vertical Offset", "y", vertical != "stretch"),
+        ):
+            if not visible:
+                continue
+            raw_value = element.get(key_name, 0)
+            value = (
+                float(raw_value)
+                if isinstance(raw_value, (int, float))
+                and not isinstance(raw_value, bool)
+                else 0.0
+            )
+            changed, value = self._float_property(
+                label,
+                value,
+                speed=1,
+            )
+            if changed:
+                self.state.set_gui_element_value(key_name, value)
+
+    def _draw_gui_size_field(
+        self,
+        element: dict[str, JsonValue],
+        label: str,
+        key_name: str,
+    ) -> None:
+        raw_value = element.get(key_name)
+        fixed = (
+            isinstance(raw_value, (int, float))
+            and not isinstance(raw_value, bool)
+        )
+        changed, index = self._choice_property(
+            f"{label} Mode",
+            1 if fixed else 0,
+            ["Auto", "Fixed"],
+        )
+        if changed:
+            self.state.set_gui_element_value(
+                key_name,
+                100.0 if index == 1 else None,
+            )
+            fixed = index == 1
+            raw_value = 100.0 if fixed else None
+        if fixed:
+            value = float(cast(float | int, raw_value))
+            changed, value = self._float_property(
+                label,
+                value,
+                speed=1,
+            )
+            if changed and value >= 1:
+                self.state.set_gui_element_value(key_name, value)
 
     def _draw_gui_box_values(
         self,

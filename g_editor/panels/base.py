@@ -69,7 +69,10 @@ class EditorPanel:
         raise NotImplementedError
 
     def _begin_create_python_script(
-        self, *, attach_to_selected: bool = False
+        self,
+        *,
+        attach_to_selected: bool = False,
+        template: str | None = None,
     ) -> None:
         raise NotImplementedError
 

@@ -39,7 +39,6 @@ _GUI_ICONS = {
     "vbox": icons_fontawesome_6.ICON_FA_ARROWS_UP_DOWN,
     "hbox": icons_fontawesome_6.ICON_FA_ARROWS_LEFT_RIGHT,
     "grid": icons_fontawesome_6.ICON_FA_TABLE_CELLS,
-    "anchor": icons_fontawesome_6.ICON_FA_ANCHOR,
     "scroll": icons_fontawesome_6.ICON_FA_SCROLL,
 }
 
@@ -250,7 +249,6 @@ class LayersPanel(EditorPanel):
             ("Vertical Layout", "vbox"),
             ("Horizontal Layout", "hbox"),
             ("Grid Layout", "grid"),
-            ("Anchor Layout", "anchor"),
             ("Scroll View", "scroll"),
             ("List View", "list_view"),
         ):
@@ -612,7 +610,6 @@ class LayersPanel(EditorPanel):
                     ("Vertical Layout", "vbox"),
                     ("Horizontal Layout", "hbox"),
                     ("Grid Layout", "grid"),
-                    ("Anchor Layout", "anchor"),
                     ("Scroll View", "scroll"),
                 ):
                     if imgui.menu_item(label, "", False)[0]:
@@ -749,9 +746,9 @@ class LayersPanel(EditorPanel):
         if path is None:
             return
         if path.suffix.lower() == ".py":
-            if kind != "object" or parent_identifier is None:
+            if kind not in {"object", "ui"} or parent_identifier is None:
                 self.state.error = (
-                    "Scripts must be dropped on a game object"
+                    "Scripts must be dropped on a game object or UI view"
                 )
                 return
             self._attach_project_script(path, parent_identifier)

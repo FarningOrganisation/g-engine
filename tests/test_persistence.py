@@ -8,7 +8,6 @@ import unittest
 import pyglet
 
 from g import (
-    AnchorLayout,
     Area,
     ButtonStyle,
     Collider,
@@ -19,6 +18,7 @@ from g import (
     Component,
     Game,
     GameObject,
+    FontStyle,
     GridLayout,
     HBox,
     Image,
@@ -45,6 +45,8 @@ from g import (
     TextRenderer,
     Toggle,
     UIImage,
+    UIScript,
+    UIElementScript,
     UIView,
     VBox,
     Vec2,
@@ -93,6 +95,35 @@ class AutoSerializedDependent(Component):
     pass
 
 
+class TrackingUIScript(UIScript):
+    message = "default"
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.loaded_message: str | None = None
+
+    def on_load(self) -> None:
+        self.loaded_message = self.message
+
+
+class TrackingUIElementScript(UIElementScript):
+    message = "default"
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.loaded_message: str | None = None
+        self.counter = 0
+
+    def on_load(self) -> None:
+        self.loaded_message = self.message
+
+    def save_state(self) -> dict[str, object]:
+        return {"counter": self.counter}
+
+    def load_state(self, state: dict[str, object]) -> None:
+        self.counter = int(state["counter"])
+
+
 class PersistenceTests(unittest.TestCase):
     def setUp(self) -> None:
         self.registry = SceneTypeRegistry()
@@ -115,7 +146,80 @@ class PersistenceTests(unittest.TestCase):
             "tests.auto_serialized_dependent",
             AutoSerializedDependent,
         )
+        self.registry.register_ui_script(
+            "tests.tracking_ui",
+            TrackingUIScript,
+            fields=("message",),
+        )
+        self.registry.register_ui_element_script(
+            "tests.tracking_ui_element",
+            TrackingUIElementScript,
+            fields=("message",),
+        )
         self.game = Game(320, 180)
+
+    def test_ui_script_round_trips_and_loads_after_properties_restore(
+        self,
+    ) -> None:
+        script = self.game.scenes.current.gui.default.add_script(
+            TrackingUIScript()
+        )
+        script.message = "restored"
+
+        with TemporaryDirectory() as directory:
+            filename = Path(directory) / "ui-script.scene.json"
+            SceneSerializer(self.registry).save(
+                self.game.scenes.current,
+                filename,
+            )
+            restored = SceneSerializer(self.registry).load(
+                self.game,
+                filename,
+            )
+
+        restored_script = restored.gui.default.scripts[0]
+        self.assertIsInstance(restored_script, TrackingUIScript)
+        assert isinstance(restored_script, TrackingUIScript)
+        self.assertEqual(restored_script.message, "restored")
+        self.assertEqual(restored_script.loaded_message, "restored")
+
+    def test_ui_element_script_round_trips_with_checkpoint_state(
+        self,
+    ) -> None:
+        label = self.game.scenes.current.gui.add(
+            Label("Lives", identifier="lives")
+        )
+        script = label.add_script(TrackingUIElementScript())
+        script.message = "restored"
+        script.counter = 7
+
+        document = SceneSerializer(self.registry).capture(
+            self.game.scenes.current,
+            asset_root=".",
+            include_runtime_state=True,
+        )
+        restored = SceneSerializer(self.registry).restore(
+            self.game,
+            document,
+            asset_root=".",
+        )
+
+        restored_label = restored.gui.default.require_widget(
+            "lives",
+            Label,
+        )
+        restored_script = restored_label.scripts[0]
+        self.assertIsInstance(
+            restored_script,
+            TrackingUIElementScript,
+        )
+        assert isinstance(
+            restored_script,
+            TrackingUIElementScript,
+        )
+        self.assertEqual(restored_script.message, "restored")
+        self.assertEqual(restored_script.loaded_message, "restored")
+        self.assertEqual(restored_script.counter, 7)
 
     def test_collider_offsets_round_trip_and_default_in_older_scenes(self) -> None:
         obj = self.game.add(GameObject(20, 30))
@@ -545,6 +649,7 @@ class PersistenceTests(unittest.TestCase):
             Label(
                 "Score",
                 font_size=22,
+                font_style=FontStyle(bold=True, italic=True),
                 width=120,
                 height=30,
                 name="Score Label",
@@ -578,6 +683,7 @@ class PersistenceTests(unittest.TestCase):
                 color=(20, 30, 40, 255),
                 text_color=(220, 230, 240, 255),
                 caret_color=(255, 120, 80, 255),
+                font_style=FontStyle(stretch=True),
                 name="Name Input",
             ),
             30,
@@ -660,6 +766,7 @@ class PersistenceTests(unittest.TestCase):
         )
         self.assertEqual(restored_input.text, "Player")
         self.assertEqual(restored_input.color, (20, 30, 40, 255))
+        self.assertTrue(restored_input.font_style.stretch)
         restored_score = restored_panel.children[0]
         restored_scroll = restored_panel.children[5]
         self.assertIsInstance(restored_score, Label)
@@ -668,6 +775,8 @@ class PersistenceTests(unittest.TestCase):
         assert isinstance(restored_scroll, ScrollView)
         self.assertEqual(restored_score.align, "left")
         self.assertTrue(restored_score.multiline)
+        self.assertTrue(restored_score.font_style.bold)
+        self.assertTrue(restored_score.font_style.italic)
         self.assertEqual(restored_score.offset_x, 8)
         self.assertEqual(restored_score.scale_x, 1.2)
         self.assertEqual(restored_score.opacity, 180)
@@ -1032,13 +1141,16 @@ class PersistenceTests(unittest.TestCase):
                 name="Overlay Stack",
             )
         )
-        anchor = column.add(
-            AnchorLayout(
-                Button("Corner"),
-                horizontal="right",
-                vertical="bottom",
+        anchored = column.add(
+            Button(
+                "Corner",
+                horizontal_anchor="right",
+                vertical_anchor="bottom",
                 margin=(1, 2, 3, 4),
-                name="Corner Anchor",
+                expand=True,
+                stretch=True,
+                grow_weight=2,
+                name="Corner Button",
             )
         )
         view.root.add_at(column, 25, 35)
@@ -1063,24 +1175,27 @@ class PersistenceTests(unittest.TestCase):
         self.assertIsInstance(restored_column.children[0], HBox)
         self.assertIsInstance(restored_column.children[1], GridLayout)
         self.assertIsInstance(restored_column.children[2], StackLayout)
-        self.assertIsInstance(restored_column.children[3], AnchorLayout)
+        self.assertIsInstance(restored_column.children[3], Button)
         restored_row = restored_column.children[0]
         restored_grid = restored_column.children[1]
-        restored_anchor = restored_column.children[3]
+        restored_anchored = restored_column.children[3]
         assert isinstance(restored_row, HBox)
         assert isinstance(restored_grid, GridLayout)
-        assert isinstance(restored_anchor, AnchorLayout)
+        assert isinstance(restored_anchored, Button)
         self.assertEqual([child.name for child in restored_row.children], [
             "Button",
             "Toggle",
         ])
         self.assertEqual(restored_grid.columns, 2)
-        self.assertEqual(restored_anchor.horizontal, "right")
-        self.assertEqual(restored_anchor.anchor_margin, (1, 2, 3, 4))
+        self.assertEqual(restored_anchored.horizontal_anchor, "right")
+        self.assertEqual(restored_anchored.margin, (1, 2, 3, 4))
+        self.assertTrue(restored_anchored.expand)
+        self.assertTrue(restored_anchored.stretch)
+        self.assertEqual(restored_anchored.grow_weight, 2)
         self.assertIs(row.parent, column)
         self.assertIs(grid.parent, column)
         self.assertIs(stack.parent, column)
-        self.assertIs(anchor.parent, column)
+        self.assertIs(anchored.parent, column)
 
     def test_document_rejects_unknown_versions(self) -> None:
         with self.assertRaisesRegex(SceneFormatError, "unsupported scene version"):

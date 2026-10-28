@@ -60,7 +60,6 @@ from .components import (
 from .game import Game
 from .grid import Grid
 from .gui import (
-	AnchorLayout,
 	Button,
 	ButtonStyle,
 	CanvasLayout,
@@ -69,6 +68,7 @@ from .gui import (
 	Container,
 	Dropdown,
 	DropdownStyle,
+	FontStyle,
 	GridLayout,
 	GUIManager,
 	HBox,
@@ -91,6 +91,7 @@ from .gui import (
 	TextInput,
 	TextInputStyle,
 	Toggle,
+	UIDraw,
 	UITheme,
 	UIFade,
 	UISlide,
@@ -177,8 +178,11 @@ from .persistence import (
 	SceneTypeRegistry,
 	scene_component,
 	scene_object,
+	scene_ui_element_script,
+	scene_ui_script,
 	scene_types,
 )
+from .ui_script import UIElementScript, UIScript
 from .project import (
 	PROJECT_FILENAME,
 	PROJECT_FORMAT,
@@ -257,7 +261,6 @@ __all__ = [
 	"colors",
 	"inspector_field",
 	"network_field",
-	"AnchorLayout",
 	"Button",
 	"ButtonStyle",
 	"CanvasLayout",
@@ -266,6 +269,7 @@ __all__ = [
 	"Container",
 	"Dropdown",
 	"DropdownStyle",
+	"FontStyle",
 	"GridLayout",
 	"GUIManager",
 	"HBox",
@@ -291,6 +295,9 @@ __all__ = [
 	"TopDownMotor",
 	"UIFade",
 	"UISlide",
+	"UIScript",
+	"UIElementScript",
+	"UIDraw",
 	"UITransition",
 	"UIImage",
 	"UIView",
@@ -478,5 +485,7 @@ __all__ = [
 	"presentation_rect",
 	"scene_component",
 	"scene_object",
+	"scene_ui_element_script",
+	"scene_ui_script",
 	"scene_types",
 ]

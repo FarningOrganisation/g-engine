@@ -4,7 +4,14 @@ import subprocess
 import unittest
 from unittest.mock import patch
 
-from g import Script, scene_component
+from g import (
+    Script,
+    UIElementScript,
+    UIScript,
+    scene_component,
+    scene_ui_element_script,
+    scene_ui_script,
+)
 from g_editor.code_editor import _vscode_command, open_script_in_editor
 from g_editor.panels.inspector import InspectorPanel
 from g_editor.state import EditorState
@@ -12,6 +19,16 @@ from g_editor.state import EditorState
 
 @scene_component("tests.code_editor_script")
 class CodeEditorScript(Script):
+    pass
+
+
+@scene_ui_script("tests.code_editor_ui_script")
+class CodeEditorUIScript(UIScript):
+    pass
+
+
+@scene_ui_element_script("tests.code_editor_ui_element_script")
+class CodeEditorUIElementScript(UIElementScript):
     pass
 
 
@@ -108,6 +125,78 @@ class CodeEditorTests(unittest.TestCase):
         panel._open_component_script("tests.code_editor_script")
 
         self.assertEqual(panel.state.error, "editor unavailable")
+
+    @patch("g_editor.panels.inspector.open_script_in_editor")
+    def test_inspector_opens_ui_scripts_and_clears_error(
+        self,
+        open_script,
+    ) -> None:
+        panel = InspectorPanel()
+        panel.state = EditorState()
+        panel.state.error = "previous error"
+        open_script.return_value = Path(__file__)
+
+        panel._open_ui_behavior_script(
+            "tests.code_editor_ui_script",
+            CodeEditorUIScript,
+        )
+
+        open_script.assert_called_once_with(CodeEditorUIScript)
+        self.assertIsNone(panel.state.error)
+        self.assertIn("VS Code", panel.state.status)
+
+    def test_ui_script_action_menus_offer_vscode_editing(self) -> None:
+        for element_script, value_type in (
+            (False, CodeEditorUIScript),
+            (True, CodeEditorUIElementScript),
+        ):
+            with self.subTest(element_script=element_script):
+                panel = InspectorPanel()
+                panel.state = EditorState()
+                with (
+                    patch(
+                        "g_editor.panels.inspector.imgui.begin_popup",
+                        return_value=True,
+                    ),
+                    patch(
+                        "g_editor.panels.inspector.imgui.menu_item",
+                        side_effect=lambda label, *args: (
+                            label == "Open Script in VS Code",
+                            False,
+                        ),
+                    ) as menu_item,
+                    patch(
+                        "g_editor.panels.inspector.imgui.separator"
+                    ),
+                    patch(
+                        "g_editor.panels.inspector.imgui.end_popup"
+                    ),
+                    patch.object(
+                        panel,
+                        "_open_ui_behavior_script",
+                    ) as open_script,
+                ):
+                    removed = panel._draw_ui_behavior_actions(
+                        "actions",
+                        0,
+                        "tests.script",
+                        value_type,
+                        builtin=False,
+                        element_script=element_script,
+                    )
+
+                self.assertFalse(removed)
+                labels = [
+                    call.args[0]
+                    for call in menu_item.call_args_list
+                ]
+                self.assertIn("Open Script in VS Code", labels)
+                self.assertIn("Reset to Defaults", labels)
+                self.assertIn("Remove Script", labels)
+                open_script.assert_called_once_with(
+                    "tests.script",
+                    value_type,
+                )
 
     def test_component_menu_only_offers_open_for_scripts(self) -> None:
         for component_type, expected in (

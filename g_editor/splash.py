@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+import sys
 from time import monotonic, sleep
 
 import pyglet
@@ -21,11 +22,13 @@ def center_window(window: Window) -> None:
     native_center = getattr(window, "_center_window", None)
     if callable(native_center):
         native_center()
-        return
-    window.set_location(
-        window.screen.x + (window.screen.width - window.width) // 2,
-        window.screen.y + (window.screen.height - window.height) // 2,
-    )
+    else:
+        window.set_location(
+            window.screen.x + (window.screen.width - window.width) // 2,
+            window.screen.y + (window.screen.height - window.height) // 2,
+        )
+    if sys.platform == "darwin":
+        window.context.update_geometry()
 
 
 @dataclass(frozen=True)
