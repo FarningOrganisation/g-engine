@@ -1280,6 +1280,9 @@ class ImGuiEditor(
             visible=visible and not start_hidden,
             file_drops=True,
         )
+        self._startup_geometry_pending = (
+            sys.platform == "darwin" and start_hidden
+        )
         _set_editor_icon(self.window)
         self._closed = False
         self._script_reload_error: str | None = None
@@ -1801,6 +1804,9 @@ class ImGuiEditor(
     def on_draw(self) -> None:
         if self._closed:
             return
+        if self._startup_geometry_pending:
+            self._startup_geometry_pending = False
+            self._synchronize_startup_window_geometry()
         now = monotonic()
         delta_time = min(now - self._last_frame, 0.1)
         self._last_frame = now
@@ -1882,6 +1888,13 @@ class ImGuiEditor(
                     io.config_error_recovery_enable_tooltip = recovery_tooltip
         finally:
             self._animation_frame_textures.clear()
+
+    def _synchronize_startup_window_geometry(self) -> None:
+        self.window.switch_to()
+        size = self.window.get_size()
+        self.window.set_size(*size)
+        self.window.context.update_geometry()
+        self.window.dispatch_event("_on_internal_resize", *size)
 
     def _draw_interface(self) -> None:
         self._shortcut_context = None
@@ -5932,8 +5945,9 @@ def run_editor(
             preferences_path=preferences_path,
         )
         splash.finish()
-    center_window(editor.window)
+    editor.window.switch_to()
     editor.window.set_visible(True)
+    center_window(editor.window)
     editor.window.activate()
     return editor.run()
 

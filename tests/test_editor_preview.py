@@ -108,6 +108,7 @@ class ImGuiEditorTests(unittest.TestCase):
                         "g_editor.application.ImGuiEditor"
                     ) as editor_type,
                     patch("g_editor.splash.EditorSplash") as splash_type,
+                    patch("g_editor.application.sys.platform", "darwin"),
                 ):
                     editor_type.return_value.run.return_value = 0
                     self.assertEqual(run_editor(scene), 0)
@@ -126,12 +127,46 @@ class ImGuiEditorTests(unittest.TestCase):
                     splash_type.return_value.__enter__.return_value.finish
                     .assert_called_once_with()
                 )
-                editor_type.return_value.window.set_visible.assert_called_once_with(
-                    True
+                window = editor_type.return_value.window
+                window.switch_to.assert_called_once_with()
+                window.set_visible.assert_called_once_with(True)
+                window._center_window.assert_called_once_with()
+                window.context.update_geometry.assert_called_once_with()
+                self.assertLess(
+                    window.method_calls.index(call.switch_to()),
+                    window.method_calls.index(call.set_visible(True)),
                 )
-                editor_type.return_value.window.activate.assert_called_once_with()
+                self.assertLess(
+                    window.method_calls.index(call.set_visible(True)),
+                    window.method_calls.index(call._center_window()),
+                )
+                self.assertLess(
+                    window.method_calls.index(call._center_window()),
+                    window.method_calls.index(call.activate()),
+                )
+                window.activate.assert_called_once_with()
         finally:
             os.chdir(original)
+
+    def test_startup_geometry_uses_real_resize_path(self) -> None:
+        window = self.editor.window
+        with (
+            patch.object(window, "switch_to") as switch_to,
+            patch.object(window, "get_size", return_value=(1440, 900)),
+            patch.object(window, "set_size") as set_size,
+            patch.object(window.context, "update_geometry") as update_geometry,
+            patch.object(window, "dispatch_event") as dispatch_event,
+        ):
+            self.editor._synchronize_startup_window_geometry()
+
+        switch_to.assert_called_once_with()
+        set_size.assert_called_once_with(1440, 900)
+        update_geometry.assert_called_once_with()
+        dispatch_event.assert_called_once_with(
+            "_on_internal_resize",
+            1440,
+            900,
+        )
 
     def test_mouse_then_arrow_navigation_has_one_selection_and_rename_target(self) -> None:
         for kind in ("object", "gui"):
