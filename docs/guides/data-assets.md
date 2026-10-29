@@ -17,9 +17,11 @@ an inventory-specific `ItemStack` tracks its current quantity.
 
 ## Authoring Data Assets
 
-In the Assets panel, use **Create > Data Asset Type**, then select the new type
-file. The Inspector edits its identifier, display name, and fields. Supported
-field kinds are:
+In the Assets panel, use **Create > Data Asset Type** and enter a name. The
+dialog previews the inferred identifier: `Item Effect`, for example, becomes
+`game.ItemEffect`. Identifiers must be unique across the project. The
+identifier is the stable machine key used by typed references; the name is its
+editable display label. Supported field kinds are:
 
 - Boolean, integer, float, and string
 - File asset references, optionally filtered to images, fonts, or particles

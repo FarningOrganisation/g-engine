@@ -60,6 +60,8 @@ class EditorPanel:
     _path_buffer: str
     _pending_tileset_delete: str | None
     _popup_to_open: str | None
+    _new_data_asset_type_name: str
+    _new_data_asset_type_focus_pending: bool
     _new_script_name: str
     _new_script_focus_pending: bool
 

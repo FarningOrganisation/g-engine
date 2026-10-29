@@ -95,7 +95,7 @@ class AssetsPanel(EditorPanel):
                 if imgui.menu_item("New Particle Effect", "", False)[0]:
                     self._create_particle_asset()
                 if imgui.menu_item("New Data Asset Type", "", False)[0]:
-                    self._create_data_asset_type()
+                    self._begin_create_data_asset_type()
                 self._draw_create_data_asset_menu()
                 if imgui.menu_item(
                     "Paste",
@@ -364,7 +364,7 @@ class AssetsPanel(EditorPanel):
             if imgui.menu_item("Particle Effect", "", False)[0]:
                 self._create_particle_asset()
             if imgui.menu_item("Data Asset Type", "", False)[0]:
-                self._create_data_asset_type()
+                self._begin_create_data_asset_type()
             self._draw_create_data_asset_menu()
             imgui.end_menu()
         if path is not None and path != self.state.asset_root:
@@ -841,13 +841,88 @@ class AssetsPanel(EditorPanel):
                 self._create_data_asset(asset_type)
         imgui.end_menu()
 
-    def _create_data_asset_type(self) -> Path:
-        before = self.state.begin_history_change()
-        destination = self._unique_asset_destination(
-            self._selected_asset_directory
-            / f"New Data Asset Type{DATA_ASSET_TYPE_SUFFIX}"
+    def _begin_create_data_asset_type(self) -> None:
+        used_identifiers = {
+            asset_type.type_id
+            for _, asset_type in DataAssetLibrary(
+                self.state.asset_root
+            ).types()
+        }
+        index = 1
+        while True:
+            name = "DataAsset" if index == 1 else f"DataAsset{index}"
+            asset_type = DataAssetType.create(name)
+            if asset_type.type_id not in used_identifiers:
+                break
+            index += 1
+        self._new_data_asset_type_name = name
+        self._new_data_asset_type_focus_pending = True
+        self._popup_to_open = "Create Data Asset Type"
+
+    def _draw_create_data_asset_type_modal(self) -> None:
+        opened, _ = imgui.begin_popup_modal(
+            "Create Data Asset Type",
+            None,
+            _flag(imgui.WindowFlags_.always_auto_resize),
         )
-        DataAssetType.create("New Data Asset Type").write(destination)
+        if not opened:
+            return
+        if self._new_data_asset_type_focus_pending:
+            imgui.set_keyboard_focus_here()
+            self._new_data_asset_type_focus_pending = False
+        submitted, self._new_data_asset_type_name = imgui.input_text(
+            "Name",
+            self._new_data_asset_type_name,
+            _flag(imgui.InputTextFlags_.enter_returns_true),
+        )
+        try:
+            inferred = DataAssetType.create(
+                self._new_data_asset_type_name
+            ).type_id
+        except DataAssetFormatError:
+            inferred = "Enter a non-empty name"
+        imgui.text_disabled(f"Identifier: {inferred}")
+        if imgui.button("Create") or submitted:
+            try:
+                self._create_data_asset_type(
+                    self._new_data_asset_type_name
+                )
+            except (DataAssetFormatError, OSError, ValueError) as error:
+                self.state.error = str(error)
+                self._new_data_asset_type_focus_pending = True
+            else:
+                self.state.error = None
+                imgui.close_current_popup()
+        imgui.same_line()
+        if imgui.button("Cancel"):
+            imgui.close_current_popup()
+        if self.state.error:
+            imgui.text_wrapped(self.state.error)
+        imgui.end_popup()
+
+    def _create_data_asset_type(self, name: str) -> Path:
+        asset_type = DataAssetType.create(name.strip())
+        existing = DataAssetLibrary(self.state.asset_root).types()
+        if any(
+            candidate.type_id == asset_type.type_id
+            for _, candidate in existing
+        ):
+            raise ValueError(
+                "Data Asset Type identifier already exists: "
+                f"{asset_type.type_id}"
+            )
+        safe_name = re.sub(r"[^A-Za-z0-9_-]+", " ", asset_type.name)
+        file_name = safe_name.strip() or "DataAsset"
+        destination = (
+            self._selected_asset_directory
+            / f"{file_name}{DATA_ASSET_TYPE_SUFFIX}"
+        )
+        if destination.exists():
+            raise ValueError(
+                f"asset already exists: {destination.name}"
+            )
+        before = self.state.begin_history_change()
+        asset_type.write(destination)
         self._commit_created_assets(
             (destination,),
             f"Created Data Asset Type {destination.name}",

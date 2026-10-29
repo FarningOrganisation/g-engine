@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
+import re
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Literal, TypeAlias
@@ -179,11 +180,12 @@ class DataAssetType:
             )
 
     @classmethod
-    def create(cls, name: str = "Data Asset") -> DataAssetType:
+    def create(cls, name: str = "DataAsset") -> DataAssetType:
+        words = re.findall(r"[A-Za-z0-9]+", name)
         identifier = "".join(
-            character if character.isalnum() else "_"
-            for character in name.strip()
-        ).strip("_") or "DataAsset"
+            word[0].upper() + word[1:]
+            for word in words
+        ) or "DataAsset"
         if identifier[0].isdigit():
             identifier = f"Data{identifier}"
         return cls(f"game.{identifier}", name)

@@ -14,6 +14,14 @@ from g import (
 
 
 class DataAssetTests(unittest.TestCase):
+    def test_type_creation_infers_stable_identifier_from_name(self) -> None:
+        default = DataAssetType.create()
+        item_effect = DataAssetType.create("Item Effect")
+
+        self.assertEqual(default.name, "DataAsset")
+        self.assertEqual(default.type_id, "game.DataAsset")
+        self.assertEqual(item_effect.type_id, "game.ItemEffect")
+
     def item_types(self) -> tuple[DataAssetType, DataAssetType]:
         effect = DataAssetType(
             "game.ItemEffect",

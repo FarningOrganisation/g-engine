@@ -5265,7 +5265,40 @@ class ImGuiEditorTests(unittest.TestCase):
             root = Path(directory)
             self.editor.state.asset_root = root
             self.editor._selected_asset_directory = root
-            type_path = self.editor._create_data_asset_type()
+            self.editor._begin_create_data_asset_type()
+            self.assertEqual(
+                self.editor._new_data_asset_type_name,
+                "DataAsset",
+            )
+            self.assertEqual(
+                self.editor._popup_to_open,
+                "Create Data Asset Type",
+            )
+            type_path = self.editor._create_data_asset_type("DataAsset")
+            created_type = DataAssetType.read(type_path)
+            self.assertEqual(type_path.name, "DataAsset.asset-type.json")
+            self.assertEqual(created_type.name, "DataAsset")
+            self.assertEqual(created_type.type_id, "game.DataAsset")
+            self.editor._begin_create_data_asset_type()
+            self.assertEqual(
+                self.editor._new_data_asset_type_name,
+                "DataAsset2",
+            )
+            second_type_path = self.editor._create_data_asset_type(
+                "Item Effect"
+            )
+            second_type = DataAssetType.read(second_type_path)
+            self.assertEqual(
+                second_type_path.name,
+                "Item Effect.asset-type.json",
+            )
+            self.assertEqual(second_type.name, "Item Effect")
+            self.assertEqual(second_type.type_id, "game.ItemEffect")
+            with self.assertRaisesRegex(
+                ValueError,
+                "identifier already exists",
+            ):
+                self.editor._create_data_asset_type("Item Effect")
             asset_type = DataAssetType(
                 "game.Item",
                 "Item",

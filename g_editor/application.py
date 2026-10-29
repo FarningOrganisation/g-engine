@@ -1449,6 +1449,8 @@ class ImGuiEditor(
             filename or self.state.asset_root / "scene.scene.json"
         )
         self._popup_to_open: str | None = None
+        self._new_data_asset_type_name = "DataAsset"
+        self._new_data_asset_type_focus_pending = False
         self._new_script_name = "Player"
         self._new_script_template = 0
         self._new_script_focus_pending = False
@@ -4543,6 +4545,7 @@ class ImGuiEditor(
         if self._popup_to_open is not None:
             imgui.open_popup(self._popup_to_open)
             self._popup_to_open = None
+        self._draw_create_data_asset_type_modal()
         opened, _ = imgui.begin_popup_modal(
             "Convert Tiles to GameObject", None,
             _flag(imgui.WindowFlags_.always_auto_resize),
