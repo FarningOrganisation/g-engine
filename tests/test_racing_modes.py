@@ -232,7 +232,7 @@ class RacingModeTests(unittest.TestCase):
                     collect(child)
 
         collect(view.root)
-        self.assertTrue(view.modal)
+        self.assertTrue(view.blocks_input_below)
         self.assertTrue(view.pauses_scene)
         self.assertEqual(
             {button.name for button in buttons},
@@ -254,6 +254,8 @@ class RacingModeTests(unittest.TestCase):
         self.assertEqual(scene.time.elapsed, elapsed)
 
         self.assertTrue(scene.gui.on_key_press(key.ESCAPE, 0))
+        self.assertIs(scene.gui.current, view)
+        pause._resume()
         self.assertIs(scene.gui.current, scene.gui.default)
         self.assertFalse(scene.gui.pauses_scene)
 

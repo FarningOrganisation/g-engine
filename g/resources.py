@@ -23,6 +23,14 @@ Color: TypeAlias = tuple[int, int, int] | tuple[int, int, int, int]
 ResourceKind: TypeAlias = Literal["image", "animation", "sound", "font"]
 
 
+class AssetPath(str):
+    """Project-relative path to an asset.
+
+    Asset paths remain strings at runtime while retaining enough type
+    information for scene serialization and editor asset pickers.
+    """
+
+
 class TextureFilter(str, Enum):
     """Texture sampling used when images are scaled."""
 

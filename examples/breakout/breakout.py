@@ -215,7 +215,7 @@ theme = g.UITheme(
         font_size=11,
     ),
 )
-scene_gui = breakout.scenes.current.gui
+scene_gui = breakout.gui
 if not isinstance(scene_gui, g.GUIManager):
     raise RuntimeError("Breakout menus require graphics presentation")
 gui: g.GUIManager = scene_gui
@@ -429,8 +429,8 @@ gui.register(
     "Main Menu",
     g.UIView(
         g.CanvasLayout(main_menu),
-        transparent=False,
-        modal=True,
+        shows_below=False,
+        blocks_input_below=True,
         pauses_scene=True,
         theme=theme,
     ),
@@ -538,8 +538,8 @@ gui.register(
     "Stage Chooser",
     g.UIView(
         g.CanvasLayout(chooser_layout),
-        transparent=False,
-        modal=True,
+        shows_below=False,
+        blocks_input_below=True,
         pauses_scene=True,
         theme=theme,
     ),
@@ -596,8 +596,8 @@ pause_view = g.UIView(
             vertical_anchor="center",
         ),
     ),
-    transparent=True,
-    modal=True,
+    shows_below=True,
+    blocks_input_below=True,
     pauses_scene=True,
     theme=theme,
 )
@@ -639,8 +639,8 @@ gui.register(
                 vertical_anchor="center",
             ),
         ),
-        transparent=True,
-        modal=True,
+        shows_below=True,
+        blocks_input_below=True,
         pauses_scene=True,
         theme=theme,
     ),

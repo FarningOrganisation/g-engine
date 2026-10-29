@@ -556,11 +556,25 @@ class ProjectConfig:
         if inserted:
             sys.path.insert(0, root_text)
         try:
+            sources = {
+                module_name: self._module_source(module_name)
+                for module_name in self.script_modules
+            }
+            reload_all = any(
+                module_name in sys.modules
+                and _script_stamps.get(module_name)
+                != _source_stamp(sources[module_name])
+                for module_name in self.script_modules
+            )
             imported: list[ModuleType] = []
             for module_name in self.script_modules:
-                expected = self._module_source(module_name)
+                expected = sources[module_name]
                 try:
-                    module = _import_or_reload(module_name, expected)
+                    module = _import_or_reload(
+                        module_name,
+                        expected,
+                        force_reload=reload_all,
+                    )
                 except Exception as error:
                     raise ProjectImportError(
                         f"could not import project module "
@@ -756,11 +770,20 @@ def _source_stamp(path: Path) -> tuple[int, int]:
     return status.st_mtime_ns, status.st_size
 
 
-def _import_or_reload(module_name: str, source: Path) -> ModuleType:
+def _import_or_reload(
+    module_name: str,
+    source: Path,
+    *,
+    force_reload: bool = False,
+) -> ModuleType:
     stamp = _source_stamp(source)
     existing = sys.modules.get(module_name)
     previous = _script_stamps.get(module_name)
-    if existing is None or previous is None or previous == stamp:
+    if (
+        existing is None
+        or previous is None
+        or (previous == stamp and not force_reload)
+    ):
         _script_stamps[module_name] = stamp
         module = import_module(module_name)
         return module

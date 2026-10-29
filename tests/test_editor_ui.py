@@ -1136,7 +1136,7 @@ class EditorStateTests(unittest.TestCase):
                 "HUD.prefab.json",
             )
             linked["name"] = "Local HUD"
-            linked["transparent"] = False
+            linked["shows_below"] = False
             instance = self.state.instantiate_ui_view_prefab(path)
 
             updated_template = deepcopy(first.template)
@@ -1166,7 +1166,7 @@ class EditorStateTests(unittest.TestCase):
             self.assertTrue(startup["startup"])
             self.assertFalse(secondary["startup"])
             self.assertEqual(startup["name"], "Local HUD")
-            self.assertFalse(startup["transparent"])
+            self.assertFalse(startup["shows_below"])
             self.assertTrue(startup["pauses_scene"])
             startup_elements = startup["elements"]
             assert isinstance(startup_elements, list)
@@ -1925,11 +1925,11 @@ class EditorStateTests(unittest.TestCase):
         )
 
         pause = self.state.add_ui_view("Pause")
-        self.state.set_layer_value("modal", True)
+        self.state.set_layer_value("blocks_input_below", True)
         self.state.set_layer_value("pauses_scene", True)
         self.state.make_selected_ui_view_startup()
 
-        self.assertTrue(pause["modal"])
+        self.assertTrue(pause["blocks_input_below"])
         self.assertTrue(pause["pauses_scene"])
         self.assertTrue(pause["startup"])
         self.assertFalse(self.state.document.ui_views[0]["startup"])

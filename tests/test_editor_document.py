@@ -1,6 +1,14 @@
 import unittest
 
-from g import Game, GameObject, RectRenderer, SceneSerializer, SceneTypeRegistry, Script
+from g import (
+    Game,
+    GameObject,
+    RectRenderer,
+    SCENE_VERSION,
+    SceneSerializer,
+    SceneTypeRegistry,
+    Script,
+)
 from g.persistence import scene_types
 from g_editor.state import EditorState, grid_coordinates
 from g.editor import new_object_record, new_scene_document, walk_object_records
@@ -9,7 +17,7 @@ from g.editor import new_object_record, new_scene_document, walk_object_records
 class EditorDocumentTests(unittest.TestCase):
     def test_new_document_uses_current_scene_format(self) -> None:
         document = new_scene_document()
-        self.assertEqual(document.version, 1)
+        self.assertEqual(document.version, SCENE_VERSION)
         self.assertEqual(document.objects, [])
         self.assertEqual(document.settings["grid_cell_size"], 32)
 

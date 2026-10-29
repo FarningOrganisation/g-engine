@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator, Sequence
+from dataclasses import dataclass
 import json
 import os
 from pathlib import Path
@@ -11,6 +12,50 @@ from g.persistence import JsonValue, SceneDocument
 from g.project import ProjectConfig
 
 _MAX_SCANNED_FILE_SIZE = 16 * 1024 * 1024
+
+
+@dataclass(frozen=True)
+class AssetReferenceRewrite:
+    path: Path
+    before: bytes
+    after: bytes
+    count: int
+
+
+def rewrite_data_asset_references(
+    asset_root: Path,
+    old_path: str,
+    new_path: str,
+) -> tuple[AssetReferenceRewrite, ...]:
+    """Rewrite tagged file and Data Asset references in standalone assets."""
+    rewrites: list[AssetReferenceRewrite] = []
+    try:
+        for path in _json_files(asset_root.resolve()):
+            if not (
+                path.name.endswith(".asset.json")
+                or path.name.endswith(".asset-type.json")
+            ):
+                continue
+            try:
+                before = path.read_bytes()
+                data = json.loads(before)
+            except (OSError, UnicodeDecodeError, ValueError):
+                continue
+            count = _rewrite_tagged_references(data, old_path, new_path)
+            if not count:
+                continue
+            after = (
+                json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+            ).encode("utf-8")
+            _replace_bytes(path, after)
+            rewrites.append(
+                AssetReferenceRewrite(path, before, after, count)
+            )
+    except Exception:
+        for rewrite in reversed(rewrites):
+            _replace_bytes(rewrite.path, rewrite.before)
+        raise
+    return tuple(rewrites)
 
 
 def find_asset_references(
@@ -145,3 +190,50 @@ def _matching_strings(value: object, relative: str) -> Iterator[str]:
     elif isinstance(value, list):
         for item in value:
             yield from _matching_strings(item, relative)
+
+
+def _rewrite_tagged_references(
+    value: object,
+    old_path: str,
+    new_path: str,
+) -> int:
+    count = 0
+    if isinstance(value, dict):
+        for tag in ("$asset", "$data_asset"):
+            current = value.get(tag)
+            replacement = _renamed_path(current, old_path, new_path)
+            if replacement is not None:
+                value[tag] = replacement
+                count += 1
+        for item in value.values():
+            count += _rewrite_tagged_references(item, old_path, new_path)
+    elif isinstance(value, list):
+        for item in value:
+            count += _rewrite_tagged_references(item, old_path, new_path)
+    return count
+
+
+def _renamed_path(
+    value: object,
+    old_path: str,
+    new_path: str,
+) -> str | None:
+    if not isinstance(value, str):
+        return None
+    normalized = value.replace("\\", "/").removeprefix("./")
+    if normalized == old_path:
+        return new_path
+    prefix = f"{old_path}/"
+    if normalized.startswith(prefix):
+        return f"{new_path}/{normalized[len(prefix):]}"
+    return None
+
+
+def _replace_bytes(path: Path, content: bytes) -> None:
+    temporary = path.with_name(f".{path.name}.tmp")
+    try:
+        temporary.write_bytes(content)
+        temporary.replace(path)
+    except Exception:
+        temporary.unlink(missing_ok=True)
+        raise

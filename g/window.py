@@ -351,7 +351,11 @@ class Window:
         if self._game is not None:
             self._game._handle_text_motion_select(motion)
 
-    def _on_key_press(self, symbol: int, modifiers: int) -> bool | None:
+    def _on_key_press(
+        self,
+        symbol: int | None,
+        modifiers: int,
+    ) -> bool | None:
         if self._macos_fullscreen is not None:
             key = pyglet.window.key
             if symbol == key.F11 or (
@@ -370,7 +374,11 @@ class Window:
             if symbol == pyglet.window.key.ESCAPE:
                 return pyglet.event.EVENT_HANDLED
 
-    def _on_key_release(self, symbol: int, modifiers: int) -> None:
+    def _on_key_release(
+        self,
+        symbol: int | None,
+        modifiers: int,
+    ) -> None:
         if self._game is not None:
             self._game._handle_key_release(symbol, modifiers)
 

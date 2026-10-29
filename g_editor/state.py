@@ -331,8 +331,8 @@ def new_scene_document() -> SceneDocument:
                 "id": "hud",
                 "name": "HUD",
                 "startup": True,
-                "transparent": True,
-                "modal": False,
+                "shows_below": True,
+                "blocks_input_below": False,
                 "pauses_below": True,
                 "pauses_scene": False,
                 "scripts": [],
@@ -2031,8 +2031,8 @@ class EditorState:
             "id": str(uuid4()),
             "name": name,
             "startup": False,
-            "transparent": True,
-            "modal": False,
+            "shows_below": True,
+            "blocks_input_below": False,
             "pauses_below": True,
             "pauses_scene": False,
             "scripts": [],
@@ -2228,8 +2228,8 @@ class EditorState:
         allowed = (
             {
                 "name",
-                "transparent",
-                "modal",
+                "shows_below",
+                "blocks_input_below",
                 "pauses_below",
                 "pauses_scene",
             }
@@ -5147,6 +5147,24 @@ class EditorState:
                 return f"{new_path}/{value[len(prefix):]}"
             return None
 
+        def replace_tagged(value: object) -> int:
+            replacements = 0
+            if isinstance(value, dict):
+                for tag in ("$asset", "$data_asset"):
+                    updated = replacement(value.get(tag))
+                    if updated is not None:
+                        value[tag] = updated
+                        replacements += 1
+                for child in value.values():
+                    replacements += replace_tagged(child)
+            elif isinstance(value, list):
+                for child in value:
+                    replacements += replace_tagged(child)
+            return replacements
+
+        changed += replace_tagged(self.document.layers)
+        changed += replace_tagged(self.document.ui_views)
+        changed += replace_tagged(self.document.settings)
         for layer in self.document.layers:
             if layer.get("type") == "tile":
                 for tileset in self._tile_layer_tilesets(layer):

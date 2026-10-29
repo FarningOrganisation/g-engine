@@ -9,6 +9,7 @@ from pyglet.image.buffer import Framebuffer
 from pyglet.math import Mat4
 
 from g import (
+    AssetPath,
     ColorTileSet,
     Game,
     GameObject,
@@ -861,7 +862,7 @@ class TileMapTests(unittest.TestCase):
                 0,
                 name="grass",
                 navigation=TileNavigation(),
-                properties={"sound": "grass"},
+                properties={"sound": "grass", "sound_asset": AssetPath("audio/grass.wav")},
             )
             ground = self.scene.layers.add_tile(
                 "Ground",
@@ -910,6 +911,9 @@ class TileMapTests(unittest.TestCase):
             loaded.tileset.definition(0).properties["sound"],
             "grass",
         )
+        sound_asset = loaded.tileset.definition(0).properties["sound_asset"]
+        self.assertEqual(sound_asset, "audio/grass.wav")
+        self.assertIsInstance(sound_asset, AssetPath)
 
     @staticmethod
     def game_object():

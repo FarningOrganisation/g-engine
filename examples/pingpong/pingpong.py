@@ -1,267 +1,196 @@
-from dataclasses import dataclass
 from pathlib import Path
 import sys
 
-
-EXAMPLE_DIR = Path(__file__).resolve().parent
-PROJECT_ROOT = EXAMPLE_DIR.parents[1]
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 import g
-from g import Collider, RectRenderer, TextRenderer
+
+EXAMPLE_DIR = Path(__file__).resolve().parent
+
+spiel = g.Game(1960, 1080)
+spiel.resources.asset_root = EXAMPLE_DIR
+sound_beep = spiel.resources.load_sound("beep.wav")
+sound_fail = spiel.resources.load_sound("fail.wav")
+sound_glitch = spiel.resources.load_sound("glitch.wav")
+
+font = spiel.resources.load_font("retro_pong.ttf")
+
+spiel.add_line((spiel.width/2, 0), (spiel.width/2, spiel.height), (150, 150, 150), 10)
+# x, y, width, height, color
+paddle1 = spiel.add_rect(40, spiel.height/2, 25, 200, g.colors.WHITE, collider=True)
+# paddle 2
+paddle2 = spiel.add_rect(spiel.width-40, spiel.height /2, 25, 200, g.colors.WHITE, collider=True)
+ball = spiel.add_circle(spiel.width/2, spiel.height/2, 15, g.colors.WHITE, collider=True)
+
+punkte1 = spiel.add_text(spiel.width/2 - 100, spiel.height-30, "0", font=font, font_size=60, color=(150,150,150))
+punkte2 = spiel.add_text(spiel.width/2 + 100, spiel.height-30, "0", font=font, font_size=60, color=(150,150,150))
+win_text = spiel.add_text(spiel.width/2 , spiel.height/2, "P1 wins!", font=font, font_size=120, color=(150, 150, 150))
+win_text = win_text.require_component(g.TextRenderer)
+win_text.opacity = 0
+
+end_text = spiel.add_text(spiel.width/2, 200, "Druecke Enter um neu zu starten", font=font, font_size=30, color=(150,150,150))
+end_text = end_text.require_component(g.TextRenderer)
+end_text.opacity = 0
+
+punkte1 = punkte1.require_component(g.TextRenderer)
+punkte2 = punkte2.require_component(g.TextRenderer)
 
 
-GAME_WIDTH = 1000
-GAME_HEIGHT = 600
-PADDLE_SPEED = 400
-INITIAL_BALL_SPEED = 400
-BALL_SPEED_INCREASE = 1.05
-WINNING_SCORE = 11
+spiel.input.bind_axis("p1", g.Key.S, g.Key.W)
+spiel.input.bind_axis("p2", g.Key.DOWN, g.Key.UP)
+
+ball_is_moving = False
+winner = None
+speed = 500
 
 
-@dataclass
-class MatchState:
-    player1_score: int = 0
-    player2_score: int = 0
-    last_winner: str | None = None
-    started: bool = False
-    game_over: bool = False
+def reset_game():
+    global ball_is_moving, winner, speed
+    ball_is_moving = False
+    winner = None
+    speed = 500
+    ball.position = (spiel.width/2, spiel.height/2)
+    paddle1.position = (40, spiel.height/2)
+    paddle2.position = (spiel.width-40, spiel.height/2)
+    punkte1.text = "0"
+    punkte2.text = "0"
+    win_text.opacity = 0
+    end_text.opacity = 0
 
+def start_game():
+    reset_game()
+    spiel.gui.close_menu()
 
-game = g.Game(GAME_WIDTH, GAME_HEIGHT, grid_cell_size=20)
-window = g.Window("Ping Pong")
-state = MatchState()
+def continue_game():
+    spiel.gui.close_menu()
 
-beep_sound = game.resources.load_sound(EXAMPLE_DIR / "beep.ogg")
-peep_sound = game.resources.load_sound(EXAMPLE_DIR / "peep.ogg")
-retro_font = game.resources.load_font(EXAMPLE_DIR / "retro_pong.ttf")
+def show_main_menu():
+    reset_game()
+    spiel.gui.close_menu()
+    spiel.gui.open_menu("Main Menu")
 
-
-
-class Paddle(g.GameObject):
-    def __init__(self, x: float, up_key: g.Key, down_key: g.Key) -> None:
-        super().__init__(
-            x,
-            GAME_HEIGHT / 2,
-            z_index=1,
-        )
-        self.add_component(
-            RectRenderer(20, 100, (255, 255, 255))
-        )
-        self.add_component(Collider(width=20, height=100))
-        self.up_key = up_key
-        self.down_key = down_key
-
-    def update(self, delta_time: float) -> None:
-        if state.game_over:
-            return
-        direction = 0
-        if game.input.pressed(self.up_key):
-            direction = 1
-        elif game.input.pressed(self.down_key):
-            direction = -1
-
-        self.y += direction * PADDLE_SPEED * delta_time
-        height = self.require_component(RectRenderer).height
-        self.y = min(game.pixel_height - height / 2, self.y)
-        self.y = max(height / 2, self.y)
-
-
-player1 = game.add(Paddle(40, g.Key.W, g.Key.S))
-player2 = game.add(
-    Paddle(game.pixel_width - 40, g.Key.UP, g.Key.DOWN)
+main_menu = g.VBox(
+    g.Label("Pong", font=font, font_size=100),
+    g.Button(
+        "Spielen",
+        on_click=start_game,
+        font=font,
+        font_size=60,
+        width=400,
+        height=120,
+    ),
+    g.HBox(
+        g.Label("Spieler 1: W  (oben) S (unten)", font=font, font_size=30),
+        g.Label("Spieler 2: ⬆️ (oben) ⬇️ (unten)", font=font, font_size=30),
+        spacing = 200
+    ),
+    width=spiel.width,
+    height=spiel.height,
+    spacing=250
 )
-ball = game.add_circle(
-    GAME_WIDTH / 2,
-    GAME_HEIGHT / 2,
-    10,
-    (255, 255, 255),
-    z_index=1,
-    collider=True,
-)
-center_line = game.add_line(
-    (game.pixel_width / 2, 0),
-    (game.pixel_width / 2, game.pixel_height),
-    (150, 150, 150),
-    thickness=8,
+
+pause_menu = g.VBox(
+    g.Label("Pause", font=font, font_size=100),
+    g.Button(
+        "Weiterspielen",
+        on_click=continue_game,
+        font=font,
+        font_size=50,
+        width=500,
+        height=100,
+    ),
+    g.Button(
+        "Zurück zum Hauptmenü",
+        on_click=show_main_menu,
+        font=font,
+        font_size=40,
+        width=700,
+        height=100,
+    ),
+    spacing=80,
 )
 
-player1_score_text = game.add_text(
-    200,
-    game.pixel_height - 40,
-    "0",
-    retro_font,
-    50,
+spiel.gui.add_menu("Main Menu", main_menu, start=True)
+spiel.gui.add_menu(
+    "Pause",
+    pause_menu,
+    background=(0, 0, 0, 180),
+    shows_below=True,
 )
-player2_score_text = game.add_text(
-    game.pixel_width - 200,
-    game.pixel_height - 40,
-    "0",
-    retro_font,
-    50,
-)
-game_over_text = game.add_text(
-    game.pixel_width / 2,
-    game.pixel_height / 2 + 200,
-    "",
-    retro_font,
-    75,
-)
-restart_text = game.add_text(
-    game.pixel_width / 2,
-    game.pixel_height / 2 - 100,
-    "Press R to restart...",
-    retro_font,
-    40,
-)
-game_over_renderer = game_over_text.require_component(TextRenderer)
-restart_renderer = restart_text.require_component(TextRenderer)
-player1_score_renderer = player1_score_text.require_component(TextRenderer)
-player2_score_renderer = player2_score_text.require_component(TextRenderer)
-game_over_renderer.opacity = 0
-restart_renderer.opacity = 0
 
-game.add_circle
+def score_points(punkte):
+    global ball_is_moving, speed
+    speed = 500
+    ball_is_moving = False
+    ball.position = (spiel.width/2, spiel.height/2)
+    # Spieler 2 bekommt Punkt
+    punkte.text = str(int(punkte.text) + 1)
+    sound_glitch.play()
 
+def update(delta_time):
+    global ball_is_moving, winner, speed
 
-
-@ball.on_collision
-def bounce_from_paddle(contact: g.CollisionContact) -> None:
-    other = contact.other
-    if other is player1:
-        ball.speed.x = abs(ball.speed.x) * BALL_SPEED_INCREASE
-    elif other is player2:
-        ball.speed.x = -abs(ball.speed.x) * BALL_SPEED_INCREASE
-    else:
+    if spiel.input.key_just_pressed(g.Key.ESCAPE):
+        spiel.gui.open_menu("Pause")
         return
-    beep_sound.play()
+
+    if winner:
+        if spiel.input.just_pressed(g.Key.ENTER):
+            reset_game()
+        return
+
+    paddle1.position.y += spiel.input.get_axis("p1") * 10
+    paddle2.position.y += spiel.input.get_axis("p2") * 10
+
+    for p in [paddle1, paddle2]:
+        if p.top > spiel.height:
+            p.top = spiel.height
+        if p.bottom < 0:
+            p.bottom = 0
+
+    if not ball_is_moving and spiel.input.key_just_pressed(g.Key.SPACE):
+        ball_is_moving = True
+        ball.rotation = -45
+
+    if ball_is_moving:
+        ball.move(speed * delta_time)
+
+        if ball.bottom  < 0 or ball.top > spiel.height:
+            ball.rotation = -ball.rotation
+
+        if ball.collides_with(paddle1):
+            ball.rotation = 180 - ball.rotation
+            speed = speed * 1.05
+            ball.left = paddle1.right
+            sound_beep.play()
+
+        if ball.collides_with(paddle2):
+            ball.rotation = 180 - ball.rotation
+            speed = speed * 1.05
+            ball.right = paddle2.left
+            sound_beep.play()
 
 
-def show_game_over() -> None:
-    state.game_over = True
-    player1_score_text.animate().to(
-        0.5,
-        x=game.pixel_width / 2 - 100,
-        y=game.pixel_height / 2,
-        font_size=75,
-        easing=g.Ease.in_quad,
-    ).start()
-    player2_score_text.animate().to(
-        0.5,
-        x=game.pixel_width / 2 + 100,
-        y=game.pixel_height / 2,
-        font_size=75,
-        easing=g.Ease.in_quad,
-    ).start()
-    center_line.animate().to(0.5, opacity=0).start()
+        # Ball aus dem Spielfeld raus
+        if ball.right < 0:
+            score_points(punkte2)
 
-    game_over_renderer.text = f"{state.last_winner} has won!"
-    game_over_text.animate().to(0.5, opacity=255).start()
-    restart_text.animate().to(0.5, opacity=255).start()
+        if ball.left > spiel.width:
+            score_points(punkte1)
 
 
-def finish_restart(line: g.GameObject) -> None:
-    del line
-    state.game_over = False
+        # Gewinn-Kondition programmieren
+        if punkte1.text == "7":
+            winner = "P1"
+        elif punkte2.text == "7":
+            winner = "P2"
 
+        if winner:
+            win_text.text = winner + " wins!"
+            win_text.opacity = 255
+            sound_fail.play()
+            end_text.opacity = 255
 
-def restart_game() -> None:
-    state.player1_score = 0
-    state.player2_score = 0
-    state.last_winner = None
-    state.started = False
-    player1_score_renderer.text = "0"
-    player2_score_renderer.text = "0"
-
-    player1_score_text.animate().to(
-        0.5,
-        x=200,
-        y=game.pixel_height - 40,
-        font_size=50,
-        easing=g.Ease.in_quad,
-    ).start()
-    player2_score_text.animate().to(
-        0.5,
-        x=game.pixel_width - 200,
-        y=game.pixel_height - 40,
-        font_size=50,
-        easing=g.Ease.in_quad,
-    ).start()
-    center_line.animate().to(
-        0.5,
-        opacity=255,
-    ).start(on_complete=finish_restart)
-    game_over_text.animate().to(0.5, opacity=0).start()
-    restart_text.animate().to(0.5, opacity=0).start()
-    reset_ball(play_sound=False)
-
-
-def finish_ball_reset(ball_object: g.GameObject) -> None:
-    del ball_object
-    state.started = False
-
-
-def reset_ball(*, play_sound: bool = True) -> None:
-    if play_sound:
-        peep_sound.play()
-    ball.position = (game.pixel_width / 2, game.pixel_height / 2)
-    ball.speed = g.Vec2()
-    ball.animate() \
-        .to(0.1, opacity=0) \
-        .to(0.1, opacity=255) \
-        .repeat(3) \
-        .call(finish_ball_reset) \
-        .start()
-
-    if (
-        state.player1_score >= WINNING_SCORE
-        or state.player2_score >= WINNING_SCORE
-    ):
-        show_game_over()
-
-
-def launch_ball() -> None:
-    direction = (
-        1
-        if state.last_winner in (None, "P2")
-        else -1
-    )
-    ball.speed = g.Vec2(direction, direction) * INITIAL_BALL_SPEED
-    state.started = True
-
-
-def update(delta_time: float) -> None:
-    del delta_time
-    if (
-        not state.started
-        and not state.game_over
-        and game.input.just_pressed(g.Key.SPACE)
-    ):
-        launch_ball()
-
-    if state.game_over and game.input.just_pressed(g.Key.R):
-        restart_game()
-
-    radius = ball.require_component(g.CircleRenderer).radius
-    if ball.y + radius > game.pixel_height:
-        ball.y = game.pixel_height - radius
-        ball.speed.y = -abs(ball.speed.y)
-    elif ball.y - radius < 0:
-        ball.y = radius
-        ball.speed.y = abs(ball.speed.y)
-
-    if ball.x + radius < 0:
-        state.player2_score += 1
-        player2_score_renderer.text = str(state.player2_score)
-        state.last_winner = "P2"
-        reset_ball()
-    elif ball.x - radius > game.pixel_width:
-        state.player1_score += 1
-        player1_score_renderer.text = str(state.player1_score)
-        state.last_winner = "P1"
-        reset_ball()
-
-
-window.show_game(game)
-window.run(update)
+spiel.run("Pong", update=update)

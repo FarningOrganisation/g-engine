@@ -1,6 +1,6 @@
 {
   "format": "g.scene",
-  "version": 1,
+  "version": 2,
   "settings": {
     "background": [
       18,
@@ -97,8 +97,8 @@
       "id": "main-menu",
       "name": "Main Menu",
       "startup": true,
-      "transparent": true,
-      "modal": false,
+      "shows_below": true,
+      "blocks_input_below": false,
       "pauses_below": true,
       "pauses_scene": false,
       "elements": [

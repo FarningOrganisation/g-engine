@@ -1,29 +1,31 @@
 # GUI
 
-Every scene owns a `GUIManager` with an active default view.
+Every scene owns a `GUIManager` with an active default view. `game.gui` is a
+shortcut to the current scene's GUI.
 
 ```python
 from g import Button, FontStyle, Label, VBox
 
-# Assume scene and start_game exist.
-scene.gui.add(
+# Assume game and start_game exist.
+game.gui.add(
     VBox(
         Label(
             "My Game",
             font_size=32,
             font_style=FontStyle(bold=True),
         ),
-        Button("Play", on_click=start_game),
+        Button("Play", on_click=start_game, font_size=20),
         spacing=12,
     )
 )
 ```
 
-`FontStyle` supports `bold`, `italic`, and `stretch` face selection. Pass it
-directly to `Label`, `TextInput`, or `UIDraw.text`; other text controls receive
-it through their style, such as
-`ButtonStyle(font_style=FontStyle(bold=True, italic=True))`. When a font family
-does not provide the requested face, pyglet uses its normal font fallback.
+`FontStyle` supports `bold`, `italic`, and `stretch` face selection. Buttons
+accept `font`, `font_size`, and `text_color` directly for one-off changes.
+Use `ButtonStyle` or a `UITheme` when several buttons should share the same
+appearance. Direct button options override the style or theme. When a font
+family does not provide the requested face, pyglet uses its normal font
+fallback.
 
 Widgets include labels, images, panels, buttons, toggles, checkboxes, sliders,
 progress bars, dropdowns, text inputs, list views, and scroll views. Layouts
@@ -33,6 +35,11 @@ stacking. Canvas children support horizontal and vertical anchors directly.
 Container content is always drawn above the container's own visuals. A
 widget's `layer` orders it relative to its siblings inside that content;
 nested children do not need to offset their layers above their parent.
+
+Removing a widget with `remove()` also clears keyboard focus, pointer capture,
+hover, and pressed state for it and its descendants. Detached widgets no longer
+receive GUI input; removing an unrelated widget preserves the active control's
+input state.
 
 ## Status, selection, and image widgets
 
@@ -127,25 +134,75 @@ scrolling_options = ScrollView(
 )
 ```
 
-## Views and modal overlays
+## Menus
+
+`add_menu` provides the usual menu behavior without requiring view-stack
+configuration:
+
+```python
+from g import Button, Label, VBox
+
+
+def start_game():
+    game.gui.close_menu()
+
+
+game.gui.add_menu(
+    "Main Menu",
+    VBox(
+        Label("Pong", font_size=64),
+        Button("Play", start_game, font_size=32),
+        spacing=24,
+    ),
+    start=True,
+)
+```
+
+By default, a menu:
+
+- centers its content;
+- covers the viewport with an opaque black background;
+- blocks input to views below it;
+- pauses lower GUI views and the game scene.
+
+The background stretches with the viewport. Set `background=None` when the
+game scene should remain visible, or pass an RGBA color for a translucent
+overlay. Registered menus can be reopened by name:
+
+```python
+from g import UIFade
+
+game.gui.open_menu("Pause", transition=UIFade(0.2))
+game.gui.close_menu(transition=UIFade(0.2))
+```
+
+Menus do not bind Escape or any other key automatically. Add keyboard handling
+in the game or a UI script when a menu should open or close from a key press.
+
+## Views and input overlays
 
 ```python
 from g import UIFade, UIView
 
 scene.gui.register(
     "pause",
-    UIView(transparent=True, modal=True, pauses_scene=True),
+    UIView(
+        shows_below=True,
+        blocks_input_below=True,
+        pauses_scene=True,
+    ),
 )
 scene.gui.push("pause", transition=UIFade(0.2))
 scene.gui.pop(transition=UIFade(0.2))
 ```
 
-`push` and `pop` manage overlays; `replace` changes pages. A modal view blocks
-input below it. `pauses_scene` stops world updates, including scene timers.
-Transparency, pausing lower views, and pausing the world are separate choices.
+`push` and `pop` manage overlays; `replace` changes pages.
+`blocks_input_below` prevents lower views and gameplay from receiving input.
+`shows_below` controls whether lower GUI views are drawn; it does not create a
+background or hide the game world. `pauses_below` stops lower GUI views from
+updating, while `pauses_scene` stops world updates, including scene timers.
 
-Modal is a property of `UIView`, not a separate widget. Any GUI tree can be
-placed inside a modal view:
+Any GUI tree can be placed inside an input-blocking view:
 
 ```python
 from g import Button, CanvasLayout, Label, Panel, UIView, VBox
@@ -173,8 +230,8 @@ scene.gui.register(
     "settings",
     UIView(
         CanvasLayout(dialog),
-        transparent=True,
-        modal=True,
+        shows_below=True,
+        blocks_input_below=True,
         pauses_scene=True,
     ),
 )
@@ -192,7 +249,7 @@ from g import Button, UIScript
 class PauseMenu(UIScript):
     def on_load(self) -> None:
         resume = self.require_widget("resume", Button)
-        resume.on_click = self.game.scenes.current.gui.pop
+        resume.on_click = self.game.gui.close_menu
 ```
 
 `UIScript` receives view load, enter, shown, pause, resume, exit, and unload

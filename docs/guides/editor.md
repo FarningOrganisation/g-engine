@@ -143,7 +143,7 @@ Assets displays the configured project root directly. Hidden files,
 
 The panel supports:
 
-- Creating folders, scenes, and Python scripts
+- Creating folders, scenes, Python scripts, Data Asset Types, and Data Assets
 - Rename, copy, paste, duplicate, delete, reveal, and refresh
 - Dragging files and folders from the operating system
 - Image previews and dimensions
@@ -155,6 +155,10 @@ Missing resources are shown explicitly and can be cleared or replaced.
 
 Asset operations participate in undo and redo. Deleting a referenced asset
 requires confirmation and lists known references before proceeding.
+
+Data Asset Types define reusable schemas, including nested lists and typed
+references to other Data Assets. See [Data Assets](data-assets.md) for the
+authoring and runtime workflow.
 
 ## Project scripts and trust
 

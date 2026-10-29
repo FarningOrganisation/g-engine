@@ -12,9 +12,20 @@ from tempfile import NamedTemporaryFile
 from g.persistence import SceneFormatError
 from g.project import ProjectConfig, ProjectFormatError
 from g.resources import Font
+from g.data_assets import (
+    DATA_ASSET_SUFFIX,
+    DATA_ASSET_TYPE_SUFFIX,
+    DataAsset,
+    DataAssetFormatError,
+    DataAssetLibrary,
+    DataAssetType,
+)
 from imgui_bundle import imgui
 
-from ..asset_references import find_asset_references
+from ..asset_references import (
+    find_asset_references,
+    rewrite_data_asset_references,
+)
 from ..panel_support import (
     ASSET_DRAG_PAYLOAD as _ASSET_DRAG_PAYLOAD,
     HIERARCHY_DRAG_PAYLOAD as _HIERARCHY_DRAG_PAYLOAD,
@@ -83,6 +94,9 @@ class AssetsPanel(EditorPanel):
                     self._create_asset_scene()
                 if imgui.menu_item("New Particle Effect", "", False)[0]:
                     self._create_particle_asset()
+                if imgui.menu_item("New Data Asset Type", "", False)[0]:
+                    self._create_data_asset_type()
+                self._draw_create_data_asset_menu()
                 if imgui.menu_item(
                     "Paste",
                     "Cmd/Ctrl+V",
@@ -349,6 +363,9 @@ class AssetsPanel(EditorPanel):
                 self._create_asset_scene()
             if imgui.menu_item("Particle Effect", "", False)[0]:
                 self._create_particle_asset()
+            if imgui.menu_item("Data Asset Type", "", False)[0]:
+                self._create_data_asset_type()
+            self._draw_create_data_asset_menu()
             imgui.end_menu()
         if path is not None and path != self.state.asset_root:
             if imgui.menu_item("Rename", "", False)[0]:
@@ -672,17 +689,35 @@ class AssetsPanel(EditorPanel):
         selected_asset = self._selected_asset
         selected_directory = self._selected_asset_directory
         source.rename(destination)
-        self.state.rename_asset_references(
-            old_relative.as_posix(),
-            new_relative.as_posix(),
-            record_history=False,
-        )
+        try:
+            self.state.rename_asset_references(
+                old_relative.as_posix(),
+                new_relative.as_posix(),
+                record_history=False,
+            )
+            reference_rewrites = rewrite_data_asset_references(
+                self.state.asset_root,
+                old_relative.as_posix(),
+                new_relative.as_posix(),
+            )
+        except Exception:
+            self.state.rename_asset_references(
+                new_relative.as_posix(),
+                old_relative.as_posix(),
+                record_history=False,
+            )
+            destination.rename(source)
+            raise
 
         def undo_rename() -> None:
+            for rewrite in reference_rewrites:
+                self._replace_asset_bytes(rewrite.path, rewrite.before)
             destination.rename(source)
 
         def redo_rename() -> None:
             source.rename(destination)
+            for rewrite in reference_rewrites:
+                self._replace_asset_bytes(rewrite.path, rewrite.after)
 
         self.state.commit_history_change(
             f"Renamed asset to {name}",
@@ -789,6 +824,54 @@ class AssetsPanel(EditorPanel):
         self._selected_asset = destination
         self._refresh_assets()
         self._open_particle_asset(destination)
+        return destination
+
+    def _draw_create_data_asset_menu(self) -> None:
+        try:
+            types = DataAssetLibrary(self.state.asset_root).types()
+        except DataAssetFormatError as error:
+            if imgui.begin_menu("Data Asset", False):
+                imgui.text_disabled(str(error))
+                imgui.end_menu()
+            return
+        if not imgui.begin_menu("Data Asset", bool(types)):
+            return
+        for _, asset_type in types:
+            if imgui.menu_item(asset_type.name, "", False)[0]:
+                self._create_data_asset(asset_type)
+        imgui.end_menu()
+
+    def _create_data_asset_type(self) -> Path:
+        before = self.state.begin_history_change()
+        destination = self._unique_asset_destination(
+            self._selected_asset_directory
+            / f"New Data Asset Type{DATA_ASSET_TYPE_SUFFIX}"
+        )
+        DataAssetType.create("New Data Asset Type").write(destination)
+        self._commit_created_assets(
+            (destination,),
+            f"Created Data Asset Type {destination.name}",
+            before,
+        )
+        self._selected_asset = destination
+        self._refresh_assets()
+        return destination
+
+    def _create_data_asset(self, asset_type: DataAssetType) -> Path:
+        before = self.state.begin_history_change()
+        safe_name = re.sub(r"[^A-Za-z0-9_-]+", " ", asset_type.name)
+        destination = self._unique_asset_destination(
+            self._selected_asset_directory
+            / f"New {safe_name.strip() or 'Data Asset'}{DATA_ASSET_SUFFIX}"
+        )
+        DataAsset.create(asset_type).write(destination)
+        self._commit_created_assets(
+            (destination,),
+            f"Created {asset_type.name} {destination.name}",
+            before,
+        )
+        self._selected_asset = destination
+        self._refresh_assets()
         return destination
 
     def _create_particle_asset_from_preset(
@@ -1011,8 +1094,19 @@ class AssetsPanel(EditorPanel):
         else:
             subprocess.Popen(["xdg-open", str(path.parent)])
 
-    @staticmethod
-    def _asset_matches_kind(path: Path, kind: str) -> bool:
+    def _asset_matches_kind(self, path: Path, kind: str) -> bool:
+        if kind == "asset":
+            return path.is_file()
+        if kind.startswith("data_asset"):
+            if not path.name.endswith(DATA_ASSET_SUFFIX):
+                return False
+            expected = kind.partition(":")[2]
+            if not expected:
+                return True
+            try:
+                return DataAsset.read(path).type_id == expected
+            except DataAssetFormatError:
+                return False
         if kind == "image":
             return path.suffix.lower() in _IMAGE_SUFFIXES
         if kind == "particle":
@@ -1074,6 +1168,7 @@ class AssetsPanel(EditorPanel):
             "font:",
             "gui-font:",
             "gui-image:",
+            "property-asset:",
         ))
 
     def _clear_asset(self, target: _AssetPickerTarget) -> None:
@@ -1102,6 +1197,8 @@ class AssetsPanel(EditorPanel):
             self.state.set_gui_element_value("font", None)
         elif target.field_id.startswith("gui-image:"):
             self.state.set_gui_element_value("image", None)
+        elif target.field_id.startswith("property-asset:"):
+            self._pending_asset_values[target.field_id] = ""
         else:
             self.state.clear_selected_sprite_image()
         self._json_buffers[target.field_id] = ""
@@ -1190,6 +1287,8 @@ class AssetsPanel(EditorPanel):
             self.state.set_gui_element_value("font", relative)
         elif target.field_id.startswith("gui-image:"):
             self.state.set_gui_element_value("image", relative)
+        elif target.field_id.startswith("property-asset:"):
+            self._pending_asset_values[target.field_id] = relative
         elif target.field_id.startswith("tileset-path:"):
             self._json_buffers[target.field_id] = relative
         elif target.field_id == "image-collection-new":

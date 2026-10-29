@@ -32,6 +32,8 @@ class Player(Script):
 
         self.sprite_renderer = self.require_component(g.SpriteRenderer)
 
+        self.sword = self.require_child("sword")
+
     def take_damage(self, amount: float = 0.5) -> bool:
         """Remove health and return whether any damage was applied."""
         if amount < 0:

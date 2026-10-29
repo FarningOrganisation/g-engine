@@ -10,7 +10,7 @@ from typing import Any, ClassVar, Generic, Literal, TypeVar, cast, get_origin, g
 
 Value = TypeVar("Value")
 Widget = Literal[
-    "auto", "color", "image", "animation", "particle", "font", "mask"
+    "auto", "asset", "color", "image", "animation", "particle", "font", "mask"
 ]
 
 
@@ -45,7 +45,7 @@ class InspectorField(Generic[Value]):
         ):
             raise ValueError("field choices must be unique non-empty strings")
         if self.widget not in {
-            "auto", "color", "image", "animation", "particle", "font", "mask"
+            "auto", "asset", "color", "image", "animation", "particle", "font", "mask"
         }:
             raise ValueError(f"unknown inspector widget: {self.widget!r}")
         if self.optional_color is not None and (

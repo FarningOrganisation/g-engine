@@ -1,6 +1,6 @@
 {
   "format": "g.scene",
-  "version": 1,
+  "version": 2,
   "settings": {
     "background": [
       30,
@@ -797,7 +797,7 @@
                   "properties": {
                     "image": "sword_player.png",
                     "opacity": 255,
-                    "visible": true,
+                    "visible": false,
                     "screen_space": false,
                     "enabled": true
                   }
@@ -1013,7 +1013,7 @@
           "transform": {
             "position": {
               "$vec2": [
-                528.0,
+                48.0,
                 336.0
               ]
             },
@@ -1054,8 +1054,8 @@
       "id": "hud",
       "name": "HUD",
       "startup": true,
-      "transparent": true,
-      "modal": false,
+      "shows_below": true,
+      "blocks_input_below": false,
       "pauses_below": true,
       "pauses_scene": false,
       "elements": [
@@ -1107,8 +1107,8 @@
       "id": "d9f6aa12-0341-4bc2-9d2f-d68affbc94b9",
       "name": "Chest Dialogue",
       "startup": false,
-      "transparent": true,
-      "modal": true,
+      "shows_below": true,
+      "blocks_input_below": true,
       "pauses_below": true,
       "pauses_scene": false,
       "scripts": [],
@@ -1121,7 +1121,7 @@
           "y": 0.0,
           "visible": true,
           "enabled": true,
-          "z_index": 1,
+          "z_index": 4,
           "horizontal_anchor": "center",
           "vertical_anchor": "center",
           "margin": [
@@ -1134,8 +1134,8 @@
           "stretch": false,
           "grow_weight": 1,
           "scripts": [],
-          "width": 500.0,
-          "height": 300.0,
+          "width": null,
+          "height": null,
           "color": [
             118,
             46,
@@ -1144,16 +1144,16 @@
           ],
           "children": [
             {
-              "id": "65943738-013b-4325-81c5-dfa9a4f8df4b",
-              "type": "label",
-              "name": "Label",
+              "id": "ee00681e-43cc-4d5b-a589-36d458f5241a",
+              "type": "vbox",
+              "name": "Vertical Layout",
               "x": 0.0,
-              "y": 16,
+              "y": 0.0,
               "visible": true,
               "enabled": true,
-              "z_index": 0,
-              "horizontal_anchor": "center",
-              "vertical_anchor": "top",
+              "z_index": 3,
+              "horizontal_anchor": "left",
+              "vertical_anchor": "bottom",
               "margin": [
                 0,
                 0,
@@ -1165,18 +1165,116 @@
               "grow_weight": 1,
               "scripts": [],
               "width": null,
-              "height": 32,
-              "text": "You have found a",
-              "font": null,
-              "font_size": 20,
-              "color": [
-                255,
-                255,
-                255,
-                255
+              "height": null,
+              "spacing": 8,
+              "padding": [
+                12,
+                12,
+                12,
+                12
               ],
-              "align": "center",
-              "multiline": false
+              "alignment": "center",
+              "children": [
+                {
+                  "id": "65943738-013b-4325-81c5-dfa9a4f8df4b",
+                  "type": "label",
+                  "name": "Label",
+                  "x": 0,
+                  "y": 0,
+                  "visible": true,
+                  "enabled": true,
+                  "z_index": 2,
+                  "horizontal_anchor": "center",
+                  "vertical_anchor": "top",
+                  "margin": [
+                    0,
+                    0,
+                    0,
+                    0
+                  ],
+                  "expand": false,
+                  "stretch": false,
+                  "grow_weight": 1,
+                  "scripts": [],
+                  "width": null,
+                  "height": null,
+                  "text": "You have found a",
+                  "font": null,
+                  "font_size": 20,
+                  "color": [
+                    255,
+                    255,
+                    255,
+                    255
+                  ],
+                  "align": "center",
+                  "multiline": false
+                },
+                {
+                  "id": "08950777-bb1f-488f-8a27-9e0c4d6bb3e6",
+                  "type": "label",
+                  "name": "LabelItem",
+                  "x": 0,
+                  "y": 0,
+                  "visible": true,
+                  "enabled": true,
+                  "z_index": 1,
+                  "horizontal_anchor": "left",
+                  "vertical_anchor": "bottom",
+                  "margin": [
+                    0,
+                    0,
+                    0,
+                    0
+                  ],
+                  "expand": false,
+                  "stretch": false,
+                  "grow_weight": 1,
+                  "scripts": [],
+                  "width": null,
+                  "height": null,
+                  "text": "sword",
+                  "font": null,
+                  "font_size": 20,
+                  "font_bold": true,
+                  "font_italic": false,
+                  "font_stretch": false,
+                  "color": [
+                    255,
+                    255,
+                    255,
+                    255
+                  ],
+                  "align": "center",
+                  "multiline": false
+                },
+                {
+                  "id": "eaeeda20-1ede-4a28-8191-0beeebc91e5a",
+                  "type": "image",
+                  "name": "ImageItem",
+                  "x": 0,
+                  "y": 0,
+                  "visible": true,
+                  "enabled": true,
+                  "z_index": 0,
+                  "horizontal_anchor": "left",
+                  "vertical_anchor": "bottom",
+                  "margin": [
+                    0,
+                    0,
+                    0,
+                    0
+                  ],
+                  "expand": false,
+                  "stretch": false,
+                  "grow_weight": 1,
+                  "scripts": [],
+                  "width": 300.0,
+                  "height": 300.0,
+                  "image": "sword.png",
+                  "fit": "contain"
+                }
+              ]
             }
           ]
         }

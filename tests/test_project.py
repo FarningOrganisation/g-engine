@@ -238,6 +238,51 @@ class ProjectConfigTests(unittest.TestCase):
                 scene_types.unregister_module(module_name)
                 sys.modules.pop(module_name, None)
 
+    def test_reloading_script_refreshes_dependent_imported_class(self) -> None:
+        player_module = "reload_dependency_player"
+        controller_module = "reload_dependency_controller"
+
+        def write_player(speed: int, stamp: int) -> None:
+            path = root / f"{player_module}.py"
+            path.write_text(
+                "from g import Script, scene_component\n"
+                "@scene_component('reload_dependency.Player')\n"
+                "class Player(Script):\n"
+                f"    speed = {speed}\n",
+                encoding="utf-8",
+            )
+            os.utime(path, ns=(stamp, stamp))
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / f"{controller_module}.py").write_text(
+                f"from {player_module} import Player\n",
+                encoding="utf-8",
+            )
+            project = ProjectConfig.create(root).with_module(
+                player_module
+            ).with_module(controller_module)
+            try:
+                write_player(1, 1_000_000_000)
+                imported = project.import_scripts()
+                original_player = imported[0].Player
+                self.assertIs(imported[1].Player, original_player)
+
+                write_player(2, 2_000_000_000)
+                imported = project.import_scripts()
+                current_player = scene_types.component_type_for_name(
+                    "reload_dependency.Player"
+                )
+
+                self.assertIsNot(current_player, original_player)
+                self.assertIs(imported[0].Player, current_player)
+                self.assertIs(imported[1].Player, current_player)
+                self.assertEqual(current_player.speed, 2)
+            finally:
+                scene_types.unregister_module(player_module)
+                for module in (controller_module, player_module):
+                    sys.modules.pop(module, None)
+
 
 class ProjectTrustStoreTests(unittest.TestCase):
     def test_trust_is_stored_outside_project(self) -> None:

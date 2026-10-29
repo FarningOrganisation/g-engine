@@ -1,6 +1,6 @@
 {
   "format": "g.scene",
-  "version": 1,
+  "version": 2,
   "settings": {
     "background": [
       30,
@@ -31369,8 +31369,8 @@
       "id": "hud",
       "name": "HUD",
       "startup": true,
-      "transparent": true,
-      "modal": false,
+      "shows_below": true,
+      "blocks_input_below": false,
       "pauses_below": true,
       "pauses_scene": false,
       "elements": []
@@ -31380,8 +31380,8 @@
       "id": "pause-menu",
       "name": "Pause Menu",
       "startup": false,
-      "transparent": true,
-      "modal": true,
+      "shows_below": true,
+      "blocks_input_below": true,
       "pauses_below": true,
       "pauses_scene": true,
       "elements": [

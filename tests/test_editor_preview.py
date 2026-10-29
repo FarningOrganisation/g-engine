@@ -1,4 +1,5 @@
 import unittest
+import json
 import os
 from copy import deepcopy
 from io import StringIO
@@ -27,6 +28,10 @@ from g import (
     Toggle,
     UIImage,
     VBox,
+    DataAsset,
+    DataAssetField,
+    DataAssetRef,
+    DataAssetType,
 )
 from g.export import ExportResult
 from g.persistence import scene_types
@@ -1855,6 +1860,42 @@ class ImGuiEditorTests(unittest.TestCase):
             (right - left) / (top - bottom),
             game.width / game.height,
             places=2,
+        )
+
+    def test_selected_ui_view_previews_above_startup_view(self) -> None:
+        startup = self.editor.state.document.ui_views[0]
+        secondary = self.editor.state.add_ui_view("Inventory")
+        secondary["shows_below"] = False
+        self.editor.state.select_layer(str(secondary["id"]))
+
+        self.editor.preview.synchronize()
+
+        game = self.editor.preview.game
+        self.assertIsNotNone(game)
+        assert game is not None
+        gui = game.scenes.current.gui
+        self.assertEqual(gui.current.id, secondary["id"])
+        self.assertEqual(
+            tuple(view.id for view in gui.visible_views),
+            (startup["id"], secondary["id"]),
+        )
+        self.assertFalse(secondary["shows_below"])
+
+    def test_selecting_startup_ui_view_previews_only_startup(self) -> None:
+        startup = self.editor.state.document.ui_views[0]
+        self.editor.state.add_ui_view("Inventory")
+        self.editor.state.select_layer(str(startup["id"]))
+
+        self.editor.preview.synchronize()
+
+        game = self.editor.preview.game
+        self.assertIsNotNone(game)
+        assert game is not None
+        gui = game.scenes.current.gui
+        self.assertEqual(gui.current.id, startup["id"])
+        self.assertEqual(
+            tuple(view.id for view in gui.visible_views),
+            (startup["id"],),
         )
 
     def test_status_bar_message_and_metadata_do_not_overlap(self) -> None:
@@ -5218,6 +5259,107 @@ class ImGuiEditorTests(unittest.TestCase):
         finally:
             for path in (first, second):
                 path.unlink(missing_ok=True)
+
+    def test_data_asset_type_and_instance_creation(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.editor.state.asset_root = root
+            self.editor._selected_asset_directory = root
+            type_path = self.editor._create_data_asset_type()
+            asset_type = DataAssetType(
+                "game.Item",
+                "Item",
+                (
+                    DataAssetField("name", "string", default="New Item"),
+                    DataAssetField(
+                        "children",
+                        "list",
+                        default=[],
+                        item=DataAssetField(
+                            "",
+                            "data_asset",
+                            default=DataAssetRef(""),
+                            data_asset_type="game.Item",
+                        ),
+                    ),
+                ),
+            )
+            asset_type.write(type_path)
+
+            asset_path = self.editor._create_data_asset(asset_type)
+
+            self.assertTrue(type_path.name.endswith(".asset-type.json"))
+            self.assertTrue(asset_path.name.endswith(".asset.json"))
+            created = DataAsset.read(asset_path)
+            self.assertEqual(created.type_id, "game.Item")
+            self.assertEqual(
+                created.values,
+                {"name": "New Item", "children": []},
+            )
+            self.assertIs(self.editor._selected_asset, asset_path)
+
+    def test_nested_data_asset_list_adds_typed_default(self) -> None:
+        field = DataAssetField(
+            "groups",
+            "list",
+            default=[],
+            item=DataAssetField(
+                "",
+                "list",
+                default=[],
+                item=DataAssetField("", "integer", default=0),
+            ),
+        )
+        results: list[tuple[bool, object]] = []
+
+        def draw():
+            imgui.set_next_window_size(imgui.ImVec2(500, 400))
+            imgui.begin("Data Asset list test")
+            results.append(
+                self.editor._draw_data_value(
+                    field,
+                    [],
+                    "groups",
+                    "Groups",
+                )
+            )
+            imgui.end()
+
+        with (
+            patch.object(self.editor, "_draw_interface", side_effect=draw),
+            patch(
+                "g_editor.panels.inspector.icon_button",
+                side_effect=lambda _icon, identifier, _tooltip: (
+                    identifier == "add-data-list-item-groups"
+                ),
+            ),
+        ):
+            self.editor.on_draw()
+
+        self.assertEqual(results, [(True, [[]])])
+
+    def test_typed_data_asset_picker_rejects_other_types(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            item_type = DataAssetType("game.Item", "Item")
+            effect_type = DataAssetType("game.Effect", "Effect")
+            item_path = root / "item.asset.json"
+            effect_path = root / "effect.asset.json"
+            DataAsset.create(item_type).write(item_path)
+            DataAsset.create(effect_type).write(effect_path)
+
+            self.assertTrue(
+                self.editor._asset_matches_kind(
+                    item_path,
+                    "data_asset:game.Item",
+                )
+            )
+            self.assertFalse(
+                self.editor._asset_matches_kind(
+                    effect_path,
+                    "data_asset:game.Item",
+                )
+            )
             self.editor._refresh_assets()
 
     def test_asset_folder_creation_uses_unique_default_names(self) -> None:
@@ -5307,6 +5449,25 @@ class ImGuiEditorTests(unittest.TestCase):
                 (255, 255, 255, 255)
             ).create_image(16, 16).save(str(image_path))
             record = self.editor.state.add_sprite(image_path)
+            old_relative = image_path.relative_to(
+                self.editor.state.asset_root
+            ).as_posix()
+            data_asset_path = Path(directory) / "item.asset.json"
+            data_asset_path.write_text(
+                json.dumps(
+                    {
+                        "$format": "g.data_asset",
+                        "version": 1,
+                        "type": "game.Item",
+                        "values": {
+                            "image": {"$asset": old_relative},
+                        },
+                    },
+                    indent=2,
+                )
+                + "\n",
+                encoding="utf-8",
+            )
 
             renamed = self.editor._rename_asset(
                 image_path,
@@ -5322,6 +5483,15 @@ class ImGuiEditorTests(unittest.TestCase):
                     self.editor.state.asset_root
                 ).as_posix(),
             )
+            renamed_relative = renamed.relative_to(
+                self.editor.state.asset_root
+            ).as_posix()
+            self.assertEqual(
+                json.loads(data_asset_path.read_text(encoding="utf-8"))[
+                    "values"
+                ]["image"],
+                {"$asset": renamed_relative},
+            )
 
             self.editor._undo()
             self.assertTrue(image_path.is_file())
@@ -5336,10 +5506,22 @@ class ImGuiEditorTests(unittest.TestCase):
                     self.editor.state.asset_root
                 ).as_posix(),
             )
+            self.assertEqual(
+                json.loads(data_asset_path.read_text(encoding="utf-8"))[
+                    "values"
+                ]["image"],
+                {"$asset": old_relative},
+            )
 
             self.editor._redo()
             self.assertFalse(image_path.exists())
             self.assertTrue(renamed.is_file())
+            self.assertEqual(
+                json.loads(data_asset_path.read_text(encoding="utf-8"))[
+                    "values"
+                ]["image"],
+                {"$asset": renamed_relative},
+            )
 
     def test_asset_delete_and_duplicate_are_reversible(self) -> None:
         with TemporaryDirectory(

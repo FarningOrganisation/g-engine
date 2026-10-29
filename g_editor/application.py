@@ -459,6 +459,7 @@ class EnginePreview:
         self.game: Game | None = None
         self.load_error: str | None = None
         self.document_revision = -1
+        self._selected_ui_view_id: str | None = None
         self._initialization_error: str | None = None
         self.mode = "edit"
         self._simulation_clock = FixedStepAccumulator()
@@ -506,6 +507,7 @@ class EnginePreview:
             self.state.error = play_error
             self._initialization_error = play_error
             self.state.status = "Could not start Play; see Console"
+        self._selected_ui_view_id = self._current_selected_ui_view_id()
 
     def _reload(self) -> None:
         self._simulation_clock.reset()
@@ -589,7 +591,8 @@ class EnginePreview:
                 selected_view is not None
                 and selected_view is not scene.gui.current
             ):
-                scene.gui.replace(selected_view.name)
+                selected_view.shows_below = True
+                scene.gui.push(selected_view.name)
         if self.mode == "play":
             try:
                 game._start()
@@ -605,8 +608,17 @@ class EnginePreview:
         self.document_revision = self.state.revision
 
     def synchronize(self) -> None:
-        if self.document_revision != self.state.revision:
+        if (
+            self.document_revision != self.state.revision
+            or self._selected_ui_view_id
+            != self._current_selected_ui_view_id()
+        ):
             self.reload()
+
+    def _current_selected_ui_view_id(self) -> str | None:
+        selected = self.state.selected_ui_view
+        identifier = selected.get("id") if selected is not None else None
+        return identifier if isinstance(identifier, str) else None
 
     def set_mode(self, mode: str) -> None:
         if mode not in {"edit", "play"}:
@@ -1494,6 +1506,7 @@ class ImGuiEditor(
             tuple[float, float, float, float],
         ] = {}
         self._asset_field_targets: dict[str, _AssetPickerTarget] = {}
+        self._pending_asset_values: dict[str, str] = {}
         self._asset_pointer_press: tuple[
             str,
             tuple[float, float, float, float],

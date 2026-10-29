@@ -107,6 +107,14 @@ from .gui import (
 from .input import AxisBinding, Input, Key, Modifiers, MouseButton
 from .geometry import DashPattern
 from .curves import CatmullRomSpline
+from .data_assets import (
+	DataAsset,
+	DataAssetField,
+	DataAssetFormatError,
+	DataAssetLibrary,
+	DataAssetRef,
+	DataAssetType,
+)
 from .inspector import inspector_field, network_field
 from .math import Vec2
 from .network import (
@@ -130,6 +138,7 @@ from .particles import (
 	PARTICLE_PRESETS,
 	particle_preset,
 )
+from .resources import AssetPath
 from .navigation import (
 	GridPosition,
 	NavigationAgent,
@@ -308,6 +317,13 @@ __all__ = [
 	"WidgetAnimationHandle",
 	"WidgetVisual",
 	"Animation",
+	"AssetPath",
+	"DataAsset",
+	"DataAssetField",
+	"DataAssetFormatError",
+	"DataAssetLibrary",
+	"DataAssetRef",
+	"DataAssetType",
 	"AnimationBuilder",
 	"AnimationGroupBuilder",
 	"AnimationGroupHandle",

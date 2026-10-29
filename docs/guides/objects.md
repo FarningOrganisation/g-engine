@@ -217,7 +217,7 @@ degree-based rotation directly to either method; use `from_rotation()` instead.
 ## Reusable behavior
 
 ```python
-from g import Script, inspector_field, scene_component
+from g import AssetPath, Script, inspector_field, scene_component
 
 
 @scene_component("game.Patrol")
@@ -226,6 +226,11 @@ class Patrol(Script):
         120.0,
         minimum=0,
         tooltip="Horizontal movement speed in pixels per second.",
+    )
+    alert_sound: AssetPath = inspector_field(
+        AssetPath("audio/alert.wav"),
+        widget="asset",
+        tooltip="Sound played when the patrol spots the player.",
     )
 
     def update(self, delta_time: float) -> None:
@@ -236,6 +241,10 @@ Attach an instance with `obj.add_component(Patrol())`.
 Public annotated fields are authored/serialized fields. Names beginning with
 `_` are runtime details unless explicitly registered. Inspector bounds guide
 editor edits; they do not enforce every Python assignment.
+Use `AssetPath` for project-relative asset references. The Inspector displays
+an asset picker for `AssetPath` defaults; `widget="asset"` can also make a
+plain string field use the picker. The same asset widget is available to game
+object scripts, UI scripts, and UI element scripts.
 
 Use lifecycle hooks such as `on_ready` for scene-dependent setup,
 `on_scene_detach` when a reusable object leaves a scene, and `on_detach` when
@@ -246,14 +255,20 @@ See the generated reference for exact hook ordering and component requirements.
 ## Arbitrary scripting data
 
 ```python
+from g import AssetPath, DataAssetRef
+
 ball.properties["team"] = "blue"
 ball.properties["damage"] = 25
+ball.properties["impact_sound"] = AssetPath("audio/impact.wav")
+ball.properties["item"] = DataAssetRef("items/health-potion.asset.json")
 ```
 
 `properties` is a `dict[str, Any]` intended for game-specific scripting data.
 For persistence, its values must be supported by the scene encoder. This
 data is saved separately as `script_properties`, not mixed with object codec
-configuration.
+configuration. The editor's compact property table supports file asset and
+Data Asset references. Use [Data Assets](data-assets.md) when reusable data
+needs a schema, typed references, or nested lists.
 
 ## Deletion
 

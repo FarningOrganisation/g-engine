@@ -78,6 +78,7 @@ nav:
       - Game, scenes, and timing: guides/scenes.md
       - Editor reference: guides/editor.md
       - Objects and scripts: guides/objects.md
+      - Data Assets: guides/data-assets.md
       - Input and coordinates: guides/input.md
       - Resources, colors, and text: guides/resources.md
       - Physics: guides/physics.md

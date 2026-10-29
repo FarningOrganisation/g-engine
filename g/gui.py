@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from math import ceil
 from typing import TYPE_CHECKING, Literal, TypeVar, cast
 from uuid import uuid4
@@ -972,6 +972,12 @@ class Widget:
 
     def _set_mounted(self, mounted: bool) -> None:
         self._mounted = mounted
+        if not mounted:
+            self.pressed = False
+            self._capturing_pointer = False
+            if self.view is not None and self.view.manager is not None:
+                self.view.manager._release_widget_input(self)
+            self._update_interaction_state()
         for script in tuple(self._scripts):
             if mounted and self.view is not None:
                 self._load_script(script)
@@ -2067,6 +2073,9 @@ class Button(Widget):
         text (str): Button label.
         on_click (ClickHandler | None): Optional callback invoked on activation.
         style (ButtonStyle | None): Optional button style; otherwise uses the view theme.
+        font (Font | None): Optional font override.
+        font_size (float | None): Optional font-size override.
+        text_color (Color | None): Optional text-color override.
         width (float | None): Requested width.
         height (float | None): Requested height.
         **kwargs (Any): Options forwarded to :class:`Widget`.
@@ -2078,6 +2087,9 @@ class Button(Widget):
         on_click: ClickHandler | None = None,
         *,
         style: ButtonStyle | None = None,
+        font: Font | None = None,
+        font_size: float | None = None,
+        text_color: Color | None = None,
         width: float | None = 180,
         height: float | None = 48,
         **kwargs,
@@ -2089,6 +2101,9 @@ class Button(Widget):
         self.on_click = on_click
         self.style = style or ButtonStyle()
         self._uses_theme = style is None
+        self._font_override = font
+        self._font_size_override = font_size
+        self._text_color_override = text_color
         self.pressed = False
         self._background: pyglet.shapes.Rectangle | None = None
         self._label: pyglet.text.Label | None = None
@@ -2098,8 +2113,25 @@ class Button(Widget):
         view: UIView,
         parent_group: pyglet.graphics.Group | None = None,
     ) -> None:
-        if self._uses_theme:
-            self.style = view.theme.button
+        base_style = view.theme.button if self._uses_theme else self.style
+        self.style = replace(
+            base_style,
+            font=(
+                self._font_override
+                if self._font_override is not None
+                else base_style.font
+            ),
+            font_size=(
+                self._font_size_override
+                if self._font_size_override is not None
+                else base_style.font_size
+            ),
+            text_color=(
+                self._text_color_override
+                if self._text_color_override is not None
+                else base_style.text_color
+            ),
+        )
         if self.interaction is None:
             self.interaction = view.theme.button_interaction
         super()._bind(view, parent_group)
@@ -3711,8 +3743,8 @@ class UIView:
 
     Args:
         layout (Container | None): Root container; a stack layout is created by default.
-        transparent (bool): Whether views below remain visible.
-        modal (bool): Whether the view is modal.
+        shows_below (bool): Whether views below remain visible.
+        blocks_input_below (bool): Whether input is blocked from lower views and gameplay.
         pauses_below (bool): Whether updating stops for views below this one.
         pauses_scene (bool): Whether the view pauses the game scene.
         theme (UITheme | None): Optional theme override.
@@ -3726,8 +3758,8 @@ class UIView:
         id: Stable view identifier.
         name: Registered view name.
         root: Root container for widgets.
-        transparent: Whether lower views remain visible.
-        modal: Whether input is blocked from lower views.
+        shows_below: Whether lower views remain visible.
+        blocks_input_below: Whether input is blocked from lower views and gameplay.
         pauses_below: Whether lower views stop updating.
         pauses_scene: Whether this view pauses the game scene.
         manager: Owning GUI manager, once registered.
@@ -3737,8 +3769,8 @@ class UIView:
         self,
         layout: Container | None = None,
         *,
-        transparent: bool = True,
-        modal: bool = False,
+        shows_below: bool = True,
+        blocks_input_below: bool = False,
         pauses_below: bool = True,
         pauses_scene: bool = False,
         theme: UITheme | None = None,
@@ -3751,8 +3783,8 @@ class UIView:
         self.id = identifier or str(uuid4())
         self.name = name
         self.root = layout or StackLayout()
-        self.transparent = transparent
-        self.modal = modal
+        self.shows_below = shows_below
+        self.blocks_input_below = blocks_input_below
         self.pauses_below = pauses_below
         self.pauses_scene = pauses_scene
         self._theme = theme
@@ -4209,6 +4241,7 @@ class GUIManager:
         self._hovered: Widget | None = None
         self._focused: Widget | None = None
         self._captured: Widget | None = None
+        self._menus: set[UIView] = set()
         self._overlay_batch = pyglet.graphics.Batch()
         self._overlay = pyglet.shapes.Rectangle(
             0,
@@ -4294,6 +4327,76 @@ class GUIManager:
         """Remove a widget from the default view."""
         return self.default.remove(widget)
 
+    def add_menu(
+        self,
+        name: str,
+        content: Widget,
+        *,
+        start: bool = False,
+        background: Color | None = (0, 0, 0),
+        shows_below: bool = False,
+        blocks_input_below: bool = True,
+        pauses_below: bool = True,
+        pauses_scene: bool = True,
+        theme: UITheme | None = None,
+    ) -> UIView:
+        """Register a centered menu with beginner-friendly behavior defaults.
+
+        Menus cover the viewport with an opaque black background by default,
+        block lower-view input, and pause the scene. Pass ``background=None``
+        to leave the game scene visually uncovered.
+        """
+        root: Container
+        if background is None:
+            root = StackLayout(content)
+        else:
+            panel = Panel(color=background)
+            panel.add(
+                StackLayout(
+                    content,
+                    horizontal_anchor="stretch",
+                    vertical_anchor="stretch",
+                )
+            )
+            root = panel
+        view = self.register(
+            name,
+            UIView(
+                root,
+                shows_below=shows_below,
+                blocks_input_below=blocks_input_below,
+                pauses_below=pauses_below,
+                pauses_scene=pauses_scene,
+                theme=theme,
+            ),
+        )
+        self._menus.add(view)
+        if start:
+            self.push(name)
+        return view
+
+    def open_menu(
+        self,
+        name: str,
+        *,
+        transition: UITransition | None = None,
+    ) -> UIView:
+        """Open a registered menu above the current GUI view."""
+        view = self.get(name)
+        if view not in self._menus:
+            raise ValueError(f"GUI view is not a menu: {name!r}")
+        return self.push(name, transition=transition)
+
+    def close_menu(
+        self,
+        *,
+        transition: UITransition | None = None,
+    ) -> UIView:
+        """Close the active menu and return to the view below it."""
+        if self.current not in self._menus:
+            raise RuntimeError("the current GUI view is not a menu")
+        return self.pop(transition=transition)
+
     def register(self, name: str, view: ViewType) -> ViewType:
         """Register and bind a named view.
 
@@ -4333,6 +4436,7 @@ class GUIManager:
         if view._loaded:
             view._dispatch_unload()
             view._loaded = False
+        self._menus.discard(view)
         return view
 
     def rename(self, view: UIView, name: str) -> None:
@@ -4459,6 +4563,7 @@ class GUIManager:
         immediate: Callable[[], UIView],
     ) -> UIView:
         self.clear_focus()
+        self.scene.game.input._reset()
         if transition is None:
             immediate()
             return target
@@ -4510,7 +4615,7 @@ class GUIManager:
         visible: list[UIView] = []
         for view in reversed(self._stack):
             visible.append(view)
-            if not view.transparent:
+            if not view.shows_below:
                 break
         return tuple(reversed(visible))
 
@@ -4575,20 +4680,36 @@ class GUIManager:
         self._focused = None
         self._captured = None
 
+    def _release_widget_input(self, widget: Widget) -> None:
+        if self._focused is widget:
+            self._focused = None
+            widget.set_focus(False)
+        if self._captured is widget:
+            self._captured = None
+        if self._hovered is widget:
+            self._hovered = None
+            widget.on_pointer_leave()
+
     def _views_for_input(self) -> tuple[UIView, ...]:
         views: list[UIView] = []
         for view in reversed(self._stack):
             views.append(view)
-            if view.modal:
+            if view.blocks_input_below:
                 break
         return tuple(views)
+
+    def _blocks_input_below(self) -> bool:
+        return any(
+            view.blocks_input_below
+            for view in self._views_for_input()
+        )
 
     def _target_at(self, x: float, y: float) -> Widget | None:
         for view in self._views_for_input():
             target = view.hit_test(x - view.offset_x, y - view.offset_y)
             if target is not None and target is not view.root:
                 return target
-            if view.modal:
+            if view.blocks_input_below:
                 return None
         return None
 
@@ -4610,7 +4731,7 @@ class GUIManager:
             self._hovered = target
             if target is not None:
                 target.on_pointer_enter()
-        return bool(target)
+        return bool(target) or self._blocks_input_below()
 
     def on_mouse_press(
         self, x: float, y: float, button: int, modifiers: int
@@ -4621,7 +4742,7 @@ class GUIManager:
         target = self._target_at(x, y)
         if target is None:
             self.clear_focus()
-            return any(view.modal for view in self._views_for_input())
+            return self._blocks_input_below()
         if self._focused is not target:
             self.clear_focus()
             if target.focusable:
@@ -4631,7 +4752,7 @@ class GUIManager:
         handled = target.on_pointer_press(x, y, button, modifiers)
         if target._capturing_pointer:
             self._captured = target
-        return handled
+        return handled or self._blocks_input_below()
 
     def on_mouse_release(
         self, x: float, y: float, button: int, modifiers: int
@@ -4641,11 +4762,11 @@ class GUIManager:
             return True
         target = self._captured or self._target_at(x, y)
         if target is None:
-            return False
+            return self._blocks_input_below()
         handled = target.on_pointer_release(x, y, button, modifiers)
         if not target._capturing_pointer:
             self._captured = None
-        return handled
+        return handled or self._blocks_input_below()
 
     def on_mouse_drag(
         self,
@@ -4665,7 +4786,7 @@ class GUIManager:
             and target.on_pointer_drag(
                 x, y, dx, dy, buttons, modifiers
             )
-        )
+        ) or self._blocks_input_below()
 
     def on_mouse_scroll(
         self, x: float, y: float, scroll_x: float, scroll_y: float
@@ -4678,10 +4799,10 @@ class GUIManager:
             if target.on_scroll(scroll_x, scroll_y):
                 return True
             target = target.parent
-        return False
+        return self._blocks_input_below()
 
     def on_key_press(self, symbol: int, modifiers: int) -> bool:
-        """Dispatch a key press, including Tab focus and Escape navigation."""
+        """Dispatch a key press, including Tab focus navigation."""
         if self._transition is not None and self._transition.block_input:
             return True
         if symbol == key.TAB:
@@ -4689,20 +4810,10 @@ class GUIManager:
                 backwards=bool(modifiers & key.MOD_SHIFT)
             )
             return True
-        if symbol == key.ESCAPE:
-            if (
-                self._focused is not None
-                and self._focused.on_key_press(symbol, modifiers)
-            ):
-                return True
-            if len(self._stack) > 1:
-                self.pop()
-                return True
-            return False
         return bool(
             self._focused
             and self._focused.on_key_press(symbol, modifiers)
-        )
+        ) or self._blocks_input_below()
 
     def on_key_release(self, symbol: int, modifiers: int) -> bool:
         """Dispatch a key release to the focused widget."""
@@ -4711,13 +4822,15 @@ class GUIManager:
         return bool(
             self._focused
             and self._focused.on_key_release(symbol, modifiers)
-        )
+        ) or self._blocks_input_below()
 
     def on_text(self, text: str) -> bool:
         """Dispatch text input to the focused widget."""
         if self._transition is not None and self._transition.block_input:
             return True
-        return bool(self._focused and self._focused.on_text(text))
+        return bool(
+            self._focused and self._focused.on_text(text)
+        ) or self._blocks_input_below()
 
     def on_text_motion(self, motion: int, *, select: bool = False) -> bool:
         """Dispatch text navigation to the focused widget."""
@@ -4726,7 +4839,7 @@ class GUIManager:
         return bool(
             self._focused
             and self._focused.on_text_motion(motion, select=select)
-        )
+        ) or self._blocks_input_below()
 
     def _move_focus(self, *, backwards: bool) -> None:
         widgets = self.current.focusable_widgets()

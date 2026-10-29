@@ -11,6 +11,14 @@ import re
 import sys
 from typing import Literal
 
+from .data_assets import (
+    DATA_ASSET_SUFFIX,
+    DATA_ASSET_TYPE_SUFFIX,
+    DataAsset,
+    DataAssetFormatError,
+    DataAssetLibrary,
+    DataAssetType,
+)
 from .persistence import (
     JsonValue,
     SceneDocument,
@@ -197,6 +205,17 @@ def validate_project(
         target or _current_target(),
         issues,
     )
+    try:
+        DataAssetLibrary(configured.root).types()
+    except DataAssetFormatError as error:
+        issues.append(ValidationIssue(
+            "data_asset_type.library",
+            str(error),
+            configured.root,
+            hint=(
+                "Correct invalid or duplicate Data Asset Type definitions."
+            ),
+        ))
     scripts_valid = _validate_scripts(configured, issues)
     loaded_modules_before = set(sys.modules)
     if import_scripts and scripts_valid:
@@ -241,11 +260,28 @@ def validate_project(
         elif path.name.endswith(".prefab.json"):
             seen_paths.add(resolved)
             _validate_prefab(configured, path, issues)
+        elif path.name.endswith(DATA_ASSET_TYPE_SUFFIX):
+            _validate_data_asset_type(path, issues)
+        elif path.name.endswith(DATA_ASSET_SUFFIX):
+            _validate_data_asset(configured, path, issues)
         elif path.suffix.lower() == ".json":
             _validate_json_resources(configured, path, issues)
     for path, document in overrides.items():
         if path not in seen_paths:
             _validate_scene_document(configured, path, document, issues)
+
+    try:
+        DataAssetLibrary(configured.root).types()
+    except DataAssetFormatError as error:
+        if str(error).startswith("duplicate Data Asset Type identifier:"):
+            issues.append(ValidationIssue(
+                "data_asset_type.duplicate",
+                str(error),
+                configured.root,
+                hint=(
+                    "Give every Data Asset Type a unique identifier."
+                ),
+            ))
 
     if import_scripts and scripts_valid:
         _cleanup_imported_project_modules(
@@ -254,6 +290,41 @@ def validate_project(
             configured.script_modules,
         )
     return ValidationReport(configured, tuple(issues))
+
+
+def _validate_data_asset_type(
+    path: Path,
+    issues: list[ValidationIssue],
+) -> None:
+    try:
+        DataAssetType.read(path)
+    except DataAssetFormatError as error:
+        issues.append(ValidationIssue(
+            "data_asset_type.invalid",
+            str(error),
+            path,
+            hint="Open and correct the Data Asset Type in the Inspector.",
+        ))
+
+
+def _validate_data_asset(
+    project: ProjectConfig,
+    path: Path,
+    issues: list[ValidationIssue],
+) -> None:
+    try:
+        asset = DataAsset.read(path)
+        library = DataAssetLibrary(project.root)
+        asset_type = library.type_by_id(asset.type_id)
+        synchronized = asset.synchronized(asset_type)
+        library.validate_references(synchronized, asset_type)
+    except DataAssetFormatError as error:
+        issues.append(ValidationIssue(
+            "data_asset.invalid",
+            str(error),
+            path,
+            hint="Open and correct the Data Asset in the Inspector.",
+        ))
 
 
 def require_valid_project(

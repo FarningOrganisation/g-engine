@@ -3,10 +3,25 @@ from __future__ import annotations
 from copy import deepcopy
 import json
 from math import hypot, isfinite
+from pathlib import Path
 from typing import cast
 
 from g.components import Collider, Script, Spline
+from g.data_assets import (
+    DATA_ASSET_SUFFIX,
+    DATA_ASSET_TYPE_SUFFIX,
+    DataAsset,
+    DataAssetField,
+    DataAssetFormatError,
+    DataAssetLibrary,
+    DataAssetRef,
+    DataAssetType,
+    DataFieldKind,
+    DataValue,
+    default_data_value,
+)
 from g.math import Vec2
+from g.resources import AssetPath
 from g.inspector import InspectorField, inspector_fields
 from g.persistence import JsonValue, SceneFormatError, scene_types
 from g.particles import PARTICLE_PRESETS
@@ -153,10 +168,21 @@ class InspectorPanel(EditorPanel):
             self._tile_collision_add = False
         if self._begin_panel("Inspector"):
             imgui.begin_group()
+            selected_asset = self._selected_asset
             record = self.state.selected
             gui_element = self.state.selected_gui_element
             layer = self.state.selected_layer
-            if self.state.selected_ui_view is not None and gui_element is None:
+            if (
+                selected_asset is not None
+                and selected_asset.name.endswith(DATA_ASSET_TYPE_SUFFIX)
+            ):
+                self._draw_data_asset_type_inspector(selected_asset)
+            elif (
+                selected_asset is not None
+                and selected_asset.name.endswith(DATA_ASSET_SUFFIX)
+            ):
+                self._draw_data_asset_inspector(selected_asset)
+            elif self.state.selected_ui_view is not None and gui_element is None:
                 self._draw_ui_view_inspector(
                     self.state.selected_ui_view
                 )
@@ -209,6 +235,409 @@ class InspectorPanel(EditorPanel):
             ):
                 self._draw_inspector_context_menu()
         imgui.end()
+
+    def _draw_data_asset_type_inspector(self, path: Path) -> None:
+        imgui.separator_text("Data Asset Type")
+        try:
+            asset_type = DataAssetType.read(path)
+        except DataAssetFormatError as error:
+            imgui.text_colored(
+                imgui.ImVec4(1.0, 0.35, 0.3, 1.0),
+                str(error),
+            )
+            return
+        imgui.text_disabled(
+            path.relative_to(self.state.asset_root).as_posix()
+        )
+        changed = False
+        name_result = TextField(
+            "Name",
+            f"data-type-name:{path}",
+        ).draw(asset_type.name)
+        type_name = name_result.value
+        changed = changed or name_result.changed
+        identifier_result = TextField(
+            "Identifier",
+            f"data-type-id:{path}",
+        ).draw(asset_type.type_id)
+        type_id = identifier_result.value
+        changed = changed or identifier_result.changed
+        fields = list(asset_type.fields)
+        imgui.separator_text("Fields")
+        remove_index: int | None = None
+        for index, field in enumerate(fields):
+            opened = imgui.collapsing_header(
+                f"{field.display_name}##data-type-field-{path}-{index}",
+                _flag(imgui.TreeNodeFlags_.default_open),
+            )
+            imgui.same_line()
+            if icon_button(
+                icons_fontawesome_6.ICON_FA_TRASH,
+                f"remove-data-field-{path}-{index}",
+                "Remove field",
+            ):
+                remove_index = index
+            if not opened:
+                continue
+            field_changed, updated = self._draw_data_field_schema(
+                field,
+                f"{path}:{index}",
+            )
+            if field_changed:
+                fields[index] = updated
+                changed = True
+        if remove_index is not None:
+            fields.pop(remove_index)
+            changed = True
+        if imgui.button("Add Field"):
+            index = len(fields) + 1
+            name_candidate = f"field_{index}"
+            used = {field.name for field in fields}
+            while name_candidate in used:
+                index += 1
+                name_candidate = f"field_{index}"
+            fields.append(
+                DataAssetField(
+                    name_candidate,
+                    "string",
+                    default="",
+                )
+            )
+            changed = True
+        if not changed:
+            return
+        try:
+            updated_type = DataAssetType(
+                type_id,
+                type_name,
+                tuple(fields),
+            )
+            updated_type.write(path)
+        except DataAssetFormatError as error:
+            self.state.error = str(error)
+            return
+        self.state.error = None
+        self.state.status = f"Updated Data Asset Type {updated_type.name}"
+
+    def _draw_data_field_schema(
+        self,
+        field: DataAssetField,
+        identifier: str,
+        *,
+        nested: bool = False,
+    ) -> tuple[bool, DataAssetField]:
+        changed = False
+        name = field.name
+        label = field.label
+        if not nested:
+            result = TextField(
+                "Field Name",
+                f"data-field-name:{identifier}",
+            ).draw(name)
+            name = result.value
+            changed = changed or result.changed
+            result = TextField(
+                "Label",
+                f"data-field-label:{identifier}",
+            ).draw(label)
+            label = result.value
+            changed = changed or result.changed
+        kinds: list[DataFieldKind] = [
+            "boolean",
+            "integer",
+            "float",
+            "string",
+            "asset",
+            "data_asset",
+            "list",
+        ]
+        selected = kinds.index(field.kind)
+        result = ChoiceField(
+            "Type",
+            [kind.replace("_", " ").title() for kind in kinds],
+            f"data-field-kind:{identifier}",
+        ).draw(selected)
+        kind = kinds[result.value]
+        if result.changed and kind != field.kind:
+            field = self._new_data_field(name, label, kind)
+            changed = True
+        asset_kind = field.asset_kind
+        data_asset_type = field.data_asset_type
+        item = field.item
+        default = field.default
+        if kind == "asset":
+            asset_kinds = ["asset", "image", "font", "particle"]
+            selected_kind = (
+                asset_kinds.index(asset_kind)
+                if asset_kind in asset_kinds
+                else 0
+            )
+            result = ChoiceField(
+                "Asset Kind",
+                ["Any File", "Image", "Font", "Particle Effect"],
+                f"data-field-asset-kind:{identifier}",
+            ).draw(selected_kind)
+            if result.changed:
+                asset_kind = asset_kinds[result.value]
+                changed = True
+        elif kind == "data_asset":
+            try:
+                types = [
+                    candidate
+                    for _, candidate in DataAssetLibrary(
+                        self.state.asset_root
+                    ).types()
+                ]
+            except DataAssetFormatError as error:
+                self.state.error = str(error)
+                types = []
+            identifiers = [candidate.type_id for candidate in types]
+            if data_asset_type not in identifiers:
+                identifiers.insert(0, data_asset_type or "game.DataAsset")
+            selected_type = identifiers.index(data_asset_type) if data_asset_type in identifiers else 0
+            result = ChoiceField(
+                "Data Asset Type",
+                identifiers,
+                f"data-field-reference-type:{identifier}",
+            ).draw(selected_type)
+            if result.changed:
+                data_asset_type = identifiers[result.value]
+                changed = True
+        elif kind == "list":
+            assert item is not None
+            imgui.indent(12)
+            try:
+                item_changed, item = self._draw_data_field_schema(
+                    item,
+                    f"{identifier}:item",
+                    nested=True,
+                )
+                changed = changed or item_changed
+            finally:
+                imgui.unindent(12)
+        if kind != "list":
+            value_changed, default = self._draw_data_value(
+                DataAssetField(
+                    name,
+                    kind,
+                    label,
+                    default,
+                    item,
+                    asset_kind,
+                    data_asset_type,
+                ),
+                default,
+                f"data-field-default:{identifier}",
+                "Default",
+            )
+            changed = changed or value_changed
+        try:
+            return changed, DataAssetField(
+                name,
+                kind,
+                label,
+                default,
+                item,
+                asset_kind,
+                data_asset_type,
+            )
+        except DataAssetFormatError as error:
+            self.state.error = str(error)
+            return False, field
+
+    def _new_data_field(
+        self,
+        name: str,
+        label: str,
+        kind: DataFieldKind,
+    ) -> DataAssetField:
+        item = (
+            DataAssetField("", "string", default="")
+            if kind == "list"
+            else None
+        )
+        data_asset_type = ""
+        if kind == "data_asset":
+            try:
+                types = DataAssetLibrary(self.state.asset_root).types()
+            except DataAssetFormatError:
+                types = ()
+            data_asset_type = (
+                types[0][1].type_id if types else "game.DataAsset"
+            )
+        return DataAssetField(
+            name,
+            kind,
+            label,
+            default_data_value(kind, item),
+            item,
+            "asset",
+            data_asset_type,
+        )
+
+    def _draw_data_asset_inspector(self, path: Path) -> None:
+        imgui.separator_text("Data Asset")
+        library = DataAssetLibrary(self.state.asset_root)
+        try:
+            asset = DataAsset.read(path)
+            asset_type = library.type_by_id(asset.type_id)
+            asset = asset.synchronized(asset_type)
+        except DataAssetFormatError as error:
+            imgui.text_colored(
+                imgui.ImVec4(1.0, 0.35, 0.3, 1.0),
+                str(error),
+            )
+            return
+        imgui.text(asset_type.name)
+        imgui.text_disabled(asset_type.type_id)
+        imgui.text_disabled(
+            path.relative_to(self.state.asset_root).as_posix()
+        )
+        values = dict(asset.values)
+        changed = False
+        imgui.separator()
+        for field in asset_type.fields:
+            field_changed, value = self._draw_data_value(
+                field,
+                values[field.name],
+                f"data-asset:{path}:{field.name}",
+                field.display_name,
+            )
+            if field_changed:
+                values[field.name] = value
+                changed = True
+        if not changed:
+            return
+        try:
+            updated = DataAsset(asset.type_id, values)
+            updated.validate(asset_type)
+            updated.write(path)
+        except DataAssetFormatError as error:
+            self.state.error = str(error)
+            return
+        self.state.error = None
+        self.state.status = f"Updated {asset_type.name} {path.name}"
+
+    def _draw_data_value(
+        self,
+        field: DataAssetField,
+        value: DataValue,
+        identifier: str,
+        label: str,
+    ) -> tuple[bool, DataValue]:
+        if field.kind == "boolean":
+            result = BooleanField(label, identifier).draw(bool(value))
+            return result.changed, result.value
+        if field.kind == "integer":
+            result = IntegerField(
+                label,
+                identifier,
+                minimum=-_INTEGER_FIELD_LIMIT,
+                maximum=_INTEGER_FIELD_LIMIT,
+            ).draw(int(value))
+            return result.changed, result.value
+        if field.kind == "float":
+            result = FloatField(
+                label,
+                identifier,
+                minimum=-_FLOAT_FIELD_LIMIT,
+                maximum=_FLOAT_FIELD_LIMIT,
+            ).draw(float(value))
+            return result.changed, result.value
+        if field.kind == "string":
+            result = TextField(label, identifier).draw(str(value))
+            return result.changed, result.value
+        if field.kind in {"asset", "data_asset"}:
+            current = str(value)
+            field_id = f"property-asset:{identifier}"
+            kind = (
+                field.asset_kind
+                if field.kind == "asset"
+                else f"data_asset:{field.data_asset_type}"
+            )
+            self._draw_asset_reference_field(
+                label,
+                current,
+                field_id,
+                kind=kind,
+            )
+            selected = self._pending_asset_values.pop(field_id, None)
+            if selected is None:
+                return False, value
+            return (
+                True,
+                AssetPath(selected)
+                if field.kind == "asset"
+                else DataAssetRef(selected),
+            )
+        assert field.kind == "list" and field.item is not None
+        items = list(cast(list[DataValue], value))
+        changed = False
+        flags = _flag(imgui.TreeNodeFlags_.default_open)
+        opened = imgui.collapsing_header(
+            f"{label} ({len(items)})##data-list-{identifier}",
+            flags,
+        )
+        imgui.same_line()
+        if icon_button(
+            icons_fontawesome_6.ICON_FA_PLUS,
+            f"add-data-list-item-{identifier}",
+            f"Add {field.item.display_name}",
+        ):
+            items.append(field.item.default_value())
+            changed = True
+        if not opened:
+            return changed, items
+        remove: int | None = None
+        for index, item in enumerate(items):
+            imgui.push_id(f"{identifier}:{index}")
+            imgui.begin_group()
+            item_changed, updated = self._draw_data_value(
+                field.item,
+                item,
+                f"{identifier}:{index}",
+                f"Item {index + 1}",
+            )
+            if item_changed:
+                items[index] = updated
+                changed = True
+            if index > 0:
+                imgui.same_line()
+                if icon_button(
+                    icons_fontawesome_6.ICON_FA_ARROW_UP,
+                    "move-up",
+                    "Move item up",
+                ):
+                    items[index - 1], items[index] = (
+                        items[index],
+                        items[index - 1],
+                    )
+                    changed = True
+            if index + 1 < len(items):
+                imgui.same_line()
+                if icon_button(
+                    icons_fontawesome_6.ICON_FA_ARROW_DOWN,
+                    "move-down",
+                    "Move item down",
+                ):
+                    items[index + 1], items[index] = (
+                        items[index],
+                        items[index + 1],
+                    )
+                    changed = True
+            imgui.same_line()
+            if icon_button(
+                icons_fontawesome_6.ICON_FA_TRASH,
+                "remove",
+                "Remove item",
+            ):
+                remove = index
+            imgui.end_group()
+            imgui.pop_id()
+        if remove is not None:
+            items.pop(remove)
+            changed = True
+        return changed, items
 
     def _draw_inspector_context_menu(self) -> None:
         if not imgui.begin_popup_context_window(
@@ -275,16 +704,16 @@ class InspectorPanel(EditorPanel):
 
         properties = (
             (
-                "Transparent",
-                "transparent",
+                "Show Views Below",
+                "shows_below",
                 True,
                 "Show lower UI views behind this view.",
             ),
             (
-                "Modal",
-                "modal",
+                "Block Input Below",
+                "blocks_input_below",
                 False,
-                "Block pointer input from reaching lower UI views.",
+                "Block input from reaching lower UI views and gameplay.",
             ),
             (
                 "Pause Lower Views",
@@ -3619,6 +4048,47 @@ class InspectorPanel(EditorPanel):
         can_disable_color: bool = True,
         field: InspectorField | None = None,
     ) -> tuple[bool, JsonValue]:
+        asset_path: str | None = None
+        encoded_asset = (
+            isinstance(value, dict)
+            and set(value) == {"$asset"}
+            and isinstance(value["$asset"], str)
+        )
+        encoded_data_asset = (
+            isinstance(value, dict)
+            and set(value) == {"$data_asset"}
+            and isinstance(value["$data_asset"], str)
+        )
+        if encoded_asset:
+            asset_path = value["$asset"]
+        elif encoded_data_asset:
+            asset_path = value["$data_asset"]
+        elif field is not None and field.widget == "asset":
+            if not isinstance(value, str):
+                self.state.error = (
+                    f"{label.split('##', 1)[0]}: asset value must be a path string"
+                )
+                return False, value
+            asset_path = value
+        if asset_path is not None:
+            field_id = f"property-asset:{buffer_key}"
+            self._draw_asset_reference_field(
+                label,
+                asset_path,
+                field_id,
+                kind="data_asset" if encoded_data_asset else "asset",
+            )
+            selected = self._pending_asset_values.pop(field_id, None)
+            if selected is None:
+                return False, value
+            return (
+                True,
+                {"$asset": selected}
+                if encoded_asset
+                else {"$data_asset": selected}
+                if encoded_data_asset
+                else selected,
+            )
         if field is not None and field.widget == "mask":
             if not isinstance(value, int) or isinstance(value, bool) or not 0 <= value <= 0xFFFFFFFF:
                 self.state.error = f"{label.split('##', 1)[0]}: mask must be an unsigned 32-bit integer"
@@ -3757,8 +4227,22 @@ class InspectorPanel(EditorPanel):
                             self._json_buffers.pop(key_buffer, None)
                             return True, renamed
                     imgui.table_set_column_index(1)
-                    types = ["string", "int", "float", "bool"]
-                    defaults: tuple[JsonValue, ...] = ("", 0, 0.0, False)
+                    types = [
+                        "string",
+                        "int",
+                        "float",
+                        "bool",
+                        "asset",
+                        "data asset",
+                    ]
+                    defaults: tuple[JsonValue, ...] = (
+                        "",
+                        0,
+                        0.0,
+                        False,
+                        {"$asset": ""},
+                        {"$data_asset": ""},
+                    )
                     if isinstance(item, bool):
                         selected = 3
                     elif isinstance(item, int):
@@ -3767,8 +4251,20 @@ class InspectorPanel(EditorPanel):
                         selected = 2
                     elif isinstance(item, str):
                         selected = 0
-                    else:
+                    elif (
+                        isinstance(item, dict)
+                        and set(item) == {"$asset"}
+                        and isinstance(item["$asset"], str)
+                    ):
                         selected = 4
+                    elif (
+                        isinstance(item, dict)
+                        and set(item) == {"$data_asset"}
+                        and isinstance(item["$data_asset"], str)
+                    ):
+                        selected = 5
+                    else:
+                        selected = 6
                         types.append("JSON")
                     type_result = ChoiceField(
                         f"##type-{identifier}", types, f"json-type:{identifier}",

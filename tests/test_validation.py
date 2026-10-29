@@ -5,6 +5,10 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from g import (
+    DataAsset,
+    DataAssetField,
+    DataAssetRef,
+    DataAssetType,
     ProjectConfig,
     ProjectExportConfig,
     SceneDocument,
@@ -27,6 +31,116 @@ def _scene() -> SceneDocument:
 
 
 class ProjectValidationTests(unittest.TestCase):
+    def test_reports_invalid_data_asset_type(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "broken.asset-type.json").write_text(
+                "{}\n",
+                encoding="utf-8",
+            )
+
+            report = validate_project(
+                ProjectConfig.create(root),
+                import_scripts=False,
+            )
+
+            self.assertIn(
+                "data_asset_type.invalid",
+                {issue.code for issue in report.issues},
+            )
+
+    def test_reports_duplicate_data_asset_type_identifiers(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            DataAssetType("game.Item", "Item").write(
+                root / "item.asset-type.json"
+            )
+            DataAssetType("game.Item", "Other Item").write(
+                root / "other.asset-type.json"
+            )
+
+            report = validate_project(
+                ProjectConfig.create(root),
+                import_scripts=False,
+            )
+
+            self.assertIn(
+                "data_asset_type.duplicate",
+                {issue.code for issue in report.issues},
+            )
+
+    def test_reports_missing_data_asset_file_reference(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            asset_type = DataAssetType(
+                "game.Item",
+                "Item",
+                (
+                    DataAssetField(
+                        "image",
+                        "asset",
+                        default="",
+                        asset_kind="image",
+                    ),
+                ),
+            )
+            asset_type.write(root / "item.asset-type.json")
+            DataAsset(
+                asset_type.type_id,
+                {"image": "images/missing.png"},
+            ).write(root / "item.asset.json")
+
+            report = validate_project(
+                ProjectConfig.create(root),
+                import_scripts=False,
+            )
+
+            self.assertIn(
+                "data_asset.invalid",
+                {issue.code for issue in report.issues},
+            )
+            self.assertIn("missing asset reference", report.format())
+
+    def test_reports_wrong_typed_data_asset_reference(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            item_type = DataAssetType(
+                "game.Item",
+                "Item",
+                (
+                    DataAssetField(
+                        "effect",
+                        "data_asset",
+                        default=DataAssetRef(""),
+                        data_asset_type="game.Effect",
+                    ),
+                ),
+            )
+            effect_type = DataAssetType("game.Effect", "Effect")
+            item_type.write(root / "item.asset-type.json")
+            effect_type.write(root / "effect.asset-type.json")
+            DataAsset(item_type.type_id, {"effect": DataAssetRef("")}).write(
+                root / "item.asset.json"
+            )
+            DataAsset(item_type.type_id, {"effect": DataAssetRef("")}).write(
+                root / "other-item.asset.json"
+            )
+            DataAsset(
+                item_type.type_id,
+                {"effect": DataAssetRef("other-item.asset.json")},
+            ).write(root / "invalid-item.asset.json")
+
+            report = validate_project(
+                ProjectConfig.create(root),
+                import_scripts=False,
+            )
+
+            self.assertIn(
+                "data_asset.invalid",
+                {issue.code for issue in report.issues},
+            )
+            self.assertIn("expected 'game.Effect'", report.format())
+
     def test_valid_export_project_has_no_issues(self) -> None:
         with TemporaryDirectory() as directory:
             root = Path(directory)

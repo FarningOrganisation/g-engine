@@ -47,7 +47,7 @@ three-second race countdown begins. Use the arrow keys or WASD to steer and Spac
 server owns physics, lap validation, finishing order, and all replicated cars;
 each client predicts only its locally owned car.
 
-Press Escape during a race to open the modal pause menu. Escape or **Resume**
+Press Escape during a race to open the input-blocking pause menu. **Resume**
 continues the race; **Return to Main Menu** disconnects an active multiplayer
 client and switches back to the mode-selection scene.
 

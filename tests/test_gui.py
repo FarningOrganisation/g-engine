@@ -13,6 +13,7 @@ from g import (
     Game,
     GridLayout,
     HBox,
+    Key,
     Label,
     ListView,
     MouseButton,
@@ -21,6 +22,7 @@ from g import (
     ScrollView,
     Scene,
     Slider,
+    StackLayout,
     ButtonStyle,
     UITheme,
     TextInput,
@@ -161,7 +163,7 @@ class GUIWidgetTests(unittest.TestCase):
 
         self.gui.push("pause")
         self.game.scenes.current._update(0.1)
-        self.gui.on_key_press(key.ESCAPE, 0)
+        self.gui.pop()
 
         self.assertEqual(
             events,
@@ -183,6 +185,110 @@ class GUIWidgetTests(unittest.TestCase):
             self.fail("button background was not created")
         self.assertFalse(background.visible)
         self.assertIsNone(self.gui._target_at(button.x, button.y))
+
+    def test_removed_menu_does_not_receive_space_after_start(self) -> None:
+        clicks: list[str] = []
+        menu = Panel(width=400, height=300)
+
+        def start() -> None:
+            clicks.append("start")
+            self.gui.remove(menu)
+
+        button = Button("Start", on_click=start)
+        menu.add(VBox(button, width=400, height=300))
+        self.gui.add(menu)
+        self.gui.default._layout()
+        x = button.x + button.width / 2
+        y = button.y + button.height / 2
+
+        self.gui.on_mouse_motion(x, y, 0, 0)
+        self.gui.on_mouse_press(x, y, MouseButton.LEFT, 0)
+        self.gui.on_mouse_release(x, y, MouseButton.LEFT, 0)
+
+        press_handled = self.gui.on_key_press(key.SPACE, 0)
+        release_handled = self.gui.on_key_release(key.SPACE, 0)
+        self.assertFalse(press_handled)
+        self.assertFalse(release_handled)
+        self.game._handle_key_press(key.SPACE, 0)
+        self.game.input._begin_frame()
+        self.assertTrue(self.game.input.key_just_pressed(Key.SPACE))
+        self.game._handle_key_release(key.SPACE, 0)
+        self.assertEqual(clicks, ["start"])
+        self.assertFalse(button.focused)
+        self.assertFalse(button.hovered)
+        self.assertIsNone(self.gui._focused)
+        self.assertIsNone(self.gui._hovered)
+        self.assertIsNone(self.gui._captured)
+
+    def test_removing_pressed_widget_cancels_input_before_readding(self) -> None:
+        for keyboard in (False, True):
+            with self.subTest(keyboard=keyboard):
+                clicks: list[str] = []
+                button = self.gui.add(
+                    Button("Remove", lambda: clicks.append("click"))
+                )
+                self.gui.default._layout()
+                x = button.x + button.width / 2
+                y = button.y + button.height / 2
+                self.gui.on_mouse_motion(x, y, 0, 0)
+                if keyboard:
+                    self.gui.on_key_press(key.TAB, 0)
+                    self.gui.on_key_press(key.SPACE, 0)
+                else:
+                    self.gui.on_mouse_press(x, y, MouseButton.LEFT, 0)
+
+                self.gui.remove(button)
+
+                self.assertIsNone(self.gui._focused)
+                self.assertIsNone(self.gui._hovered)
+                self.assertIsNone(self.gui._captured)
+                self.assertFalse(button.pressed)
+                self.assertFalse(button._capturing_pointer)
+                self.assertFalse(button.focused)
+                self.assertFalse(button.hovered)
+                self.assertFalse(
+                    self.gui.on_mouse_drag(x, y, 1, 1, MouseButton.LEFT, 0)
+                )
+                self.gui.add(button)
+                self.gui.default._layout()
+                self.gui.on_mouse_release(x, y, MouseButton.LEFT, 0)
+                self.gui.on_key_release(key.SPACE, 0)
+                self.assertEqual(clicks, [])
+                self.gui.remove(button)
+
+    def test_removing_unrelated_widget_preserves_input_state(self) -> None:
+        button = self.gui.add(Button("Keep"))
+        other = self.gui.default.root.add_at(Label("Remove"), 0, 0)
+        self.gui.default._layout()
+        x = button.x + button.width / 2
+        y = button.y + button.height / 2
+        self.gui.on_mouse_motion(x, y, 0, 0)
+        self.gui.on_mouse_press(x, y, MouseButton.LEFT, 0)
+
+        self.gui.remove(other)
+
+        self.assertIs(self.gui._focused, button)
+        self.assertIs(self.gui._hovered, button)
+        self.assertIs(self.gui._captured, button)
+        self.assertTrue(button.focused)
+        self.assertTrue(button.hovered)
+        self.assertTrue(button.pressed)
+
+    def test_removing_text_input_clears_entry_focus(self) -> None:
+        text_input = TextInput("Keep")
+        menu = self.gui.add(Panel())
+        menu.add(text_input)
+        self.gui.on_key_press(key.TAB, 0)
+        self.assertTrue(text_input.focused)
+
+        menu.remove(text_input)
+
+        self.assertFalse(text_input.focused)
+        assert text_input._entry is not None
+        self.assertFalse(text_input._entry.focus)
+        self.assertFalse(self.gui.on_text("changed"))
+        self.assertFalse(self.gui.on_text_motion(key.MOTION_BACKSPACE))
+        self.assertEqual(text_input.text, "Keep")
 
     def test_ui_element_script_uses_local_coordinates_and_lifecycle(
         self,
@@ -554,16 +660,31 @@ class GUIWidgetTests(unittest.TestCase):
         self.assertFalse(text_input.focused)
 
     def test_view_inherits_theme_and_widget_can_override_it(self) -> None:
-        themed = ButtonStyle(background=(12, 34, 56))
+        themed = ButtonStyle(
+            background=(12, 34, 56),
+            font_size=20,
+            text_color=(10, 20, 30),
+        )
         self.gui.theme = UITheme(button=themed)
 
         inherited = self.gui.add(Button("Inherited"))
         overridden = self.gui.add(
             Button("Override", style=ButtonStyle(background=(90, 80, 70)))
         )
+        direct = self.gui.add(
+            Button(
+                "Direct",
+                style=themed,
+                font_size=32,
+                text_color=(40, 50, 60),
+            )
+        )
 
-        self.assertIs(inherited.style, themed)
+        self.assertEqual(inherited.style, themed)
         self.assertEqual(overridden.style.background, (90, 80, 70))
+        self.assertEqual(direct.style.background, themed.background)
+        self.assertEqual(direct.style.font_size, 32)
+        self.assertEqual(direct.style.text_color, (40, 50, 60))
 
     def test_widget_animation_updates_presentation_without_changing_layout(self) -> None:
         button = self.gui.add(Button("Animate"))
@@ -686,7 +807,11 @@ class GUIViewTests(unittest.TestCase):
         self.menu = self.gui.register("menu", UIView())
         self.dialog = self.gui.register(
             "dialog",
-            UIView(transparent=True, modal=True, pauses_scene=True),
+            UIView(
+                shows_below=True,
+                blocks_input_below=True,
+                pauses_scene=True,
+            ),
         )
 
     def test_push_and_pop_manage_visible_views_and_scene_pause(self) -> None:
@@ -701,6 +826,138 @@ class GUIViewTests(unittest.TestCase):
         self.assertIs(popped, self.dialog)
         self.assertIs(self.gui.current, self.menu)
         self.assertFalse(self.gui.pauses_scene)
+
+    def test_escape_does_not_navigate_gui_views(self) -> None:
+        self.gui.replace("menu")
+
+        self.game._handle_key_press(key.ESCAPE, 0)
+        self.game.input._begin_frame()
+
+        self.assertIs(self.gui.current, self.menu)
+        self.assertTrue(self.game.input.key_just_pressed(Key.ESCAPE))
+
+        self.gui.push("dialog")
+
+        self.assertTrue(self.gui.on_key_press(key.ESCAPE, 0))
+        self.assertIs(self.gui.current, self.dialog)
+
+    def test_invalid_native_key_events_do_not_raise_or_stick_keys(self) -> None:
+        releases: list[Key] = []
+        self.game.on_key_up(lambda released, modifiers: releases.append(released))
+        self.game._handle_key_press(key.ESCAPE, 0)
+        self.assertTrue(self.game.input.key_pressed(Key.ESCAPE))
+
+        self.game._handle_key_press(None, 0)
+        self.game._handle_key_release(None, 0)
+        self.game.input._begin_frame()
+
+        self.assertFalse(self.game.input.key_pressed(Key.ESCAPE))
+        self.assertTrue(self.game.input.key_just_released(Key.ESCAPE))
+        self.assertEqual(releases, [Key.ESCAPE])
+
+    def test_opening_menu_clears_held_gameplay_keys(self) -> None:
+        self.game._handle_key_press(key.ESCAPE, 0)
+        self.assertTrue(self.game.input.key_pressed(Key.ESCAPE))
+        self.gui.add_menu("pause", Label("Paused"))
+
+        self.gui.open_menu("pause")
+
+        self.assertFalse(self.game.input.key_pressed(Key.ESCAPE))
+
+    def test_game_gui_tracks_current_scene(self) -> None:
+        first_gui = self.game.gui
+        second = self.game.scenes.add("second", Scene())
+
+        self.game.scenes.switch("second")
+
+        self.assertIs(self.game.gui, second.gui)
+        self.assertIsNot(self.game.gui, first_gui)
+
+    def test_game_gui_rejects_headless_scene(self) -> None:
+        headless = Game(400, 300, presentation_enabled=False)
+
+        with self.assertRaisesRegex(RuntimeError, "presentation is disabled"):
+            _ = headless.gui
+
+    def test_menu_defaults_cover_pause_and_block_until_closed(self) -> None:
+        content = VBox(Label("Pong"), Button("Play"))
+        menu = self.gui.add_menu(
+            "Main Menu",
+            content,
+            start=True,
+        )
+
+        self.assertIs(self.gui.current, menu)
+        self.assertIsInstance(menu.root, Panel)
+        self.assertFalse(menu.shows_below)
+        self.assertTrue(menu.blocks_input_below)
+        self.assertTrue(menu.pauses_below)
+        self.assertTrue(menu.pauses_scene)
+        self.assertEqual(self.gui.visible_views, (menu,))
+        menu._layout()
+        self.assertEqual(
+            (menu.root.x, menu.root.y, menu.root.width, menu.root.height),
+            (0, 0, 400, 300),
+        )
+        self.assertEqual(
+            (
+                content.x + content.width / 2,
+                content.y + content.height / 2,
+            ),
+            (200, 150),
+        )
+        self.assertTrue(self.gui.on_mouse_motion(0, 0, 0, 0))
+        self.assertTrue(
+            self.gui.on_mouse_release(0, 0, MouseButton.LEFT, 0)
+        )
+        self.assertTrue(
+            self.gui.on_mouse_drag(
+                0, 0, 1, 1, MouseButton.LEFT, 0
+            )
+        )
+        self.assertTrue(self.gui.on_mouse_scroll(0, 0, 0, -1))
+        self.assertTrue(self.gui.on_key_press(key.SPACE, 0))
+        self.assertTrue(self.gui.on_key_release(key.SPACE, 0))
+        self.assertTrue(self.gui.on_text("blocked"))
+        self.assertTrue(self.gui.on_text_motion(key.MOTION_BACKSPACE))
+        self.game._handle_key_press(key.SPACE, 0)
+        self.game.input._begin_frame()
+        self.assertFalse(self.game.input.key_just_pressed(Key.SPACE))
+
+        closed = self.gui.close_menu()
+
+        self.assertIs(closed, menu)
+        self.assertIs(self.gui.current, self.gui.default)
+        self.assertFalse(self.gui.pauses_scene)
+        self.game._handle_key_press(key.SPACE, 0)
+        self.game.input._begin_frame()
+        self.assertTrue(self.game.input.key_just_pressed(Key.SPACE))
+
+    def test_menu_can_leave_scene_visible_and_reopen(self) -> None:
+        menu = self.gui.add_menu(
+            "Inventory",
+            Label("Items"),
+            background=None,
+            shows_below=True,
+            pauses_scene=False,
+        )
+
+        self.gui.open_menu("Inventory")
+
+        self.assertIsInstance(menu.root, StackLayout)
+        self.assertNotIsInstance(menu.root, Panel)
+        self.assertEqual(
+            self.gui.visible_views,
+            (self.gui.default, menu),
+        )
+        self.assertFalse(self.gui.pauses_scene)
+        self.gui.close_menu()
+
+    def test_menu_navigation_rejects_non_menu_views(self) -> None:
+        with self.assertRaisesRegex(ValueError, "not a menu"):
+            self.gui.open_menu("menu")
+        with self.assertRaisesRegex(RuntimeError, "not a menu"):
+            self.gui.close_menu()
 
     def test_fade_switches_view_at_midpoint(self) -> None:
         transition = UIFade(duration=1)
@@ -742,7 +999,11 @@ class GUIViewTests(unittest.TestCase):
         self.game.scenes.switch("updating")
         scene.gui.register(
             "pause",
-            UIView(transparent=True, modal=True, pauses_scene=True),
+            UIView(
+                shows_below=True,
+                blocks_input_below=True,
+                pauses_scene=True,
+            ),
         )
         scene.gui.push("pause", transition=UIFade(0.5))
 

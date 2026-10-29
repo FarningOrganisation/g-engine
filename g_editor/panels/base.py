@@ -31,6 +31,7 @@ class EditorPanel:
         tuple[float, float, float, float],
     ]
     _asset_field_targets: dict[str, AssetPickerTarget]
+    _pending_asset_values: dict[str, str]
     _asset_files: tuple[Path, ...]
     _asset_scan: tuple[tuple[Path, ...], tuple[Path, ...]] | None
     _pending_asset_delete: tuple[Path, tuple[str, ...]] | None

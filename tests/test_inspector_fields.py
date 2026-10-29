@@ -2,7 +2,7 @@ from typing import ClassVar
 import unittest
 
 from g_editor.state import EditorState
-from g import Game, SceneSerializer, Script, Vec2, inspector_field
+from g import AssetPath, Game, SceneSerializer, Script, UIScript, Vec2, inspector_field
 from g.inspector import InspectorField, inspector_fields
 from g.persistence import scene_types
 
@@ -13,6 +13,10 @@ class InspectorFieldTests(unittest.TestCase):
             speed: float = inspector_field(120.0, label="Run Speed", minimum=0, maximum=500, tooltip="Run speed.")
             direction: Vec2 = inspector_field(Vec2(1, 2))
             settings: dict[str, int] = inspector_field({"lives": 3})
+            sound: AssetPath = inspector_field(
+                AssetPath("audio/hit.wav"),
+                widget="asset",
+            )
             title: str = "Player"
             active: bool = True
             _private: int = 2
@@ -27,7 +31,10 @@ class InspectorFieldTests(unittest.TestCase):
         scene_types.register_component(name, Behavior)
         try:
             codec = scene_types.component_codec_for_name(name)
-            self.assertEqual(set(codec.fields), {"speed", "direction", "settings", "title", "active"})
+            self.assertEqual(
+                set(codec.fields),
+                {"speed", "direction", "settings", "sound", "title", "active"},
+            )
             state = EditorState()
             state.add_object("empty")
             state.add_component(name)
@@ -43,11 +50,17 @@ class InspectorFieldTests(unittest.TestCase):
             self.assertEqual(behavior.speed, 250)
             self.assertEqual(behavior.direction, Vec2(1, 2))
             self.assertEqual(behavior.settings, {"lives": 3})
+            self.assertEqual(behavior.sound, "audio/hit.wav")
+            self.assertIsInstance(behavior.sound, AssetPath)
             state.reset_component(0)
             template = scene_types.component_template(name)
             properties = template["properties"]
             assert isinstance(properties, dict)
             self.assertEqual(properties["speed"], 120)
+            self.assertEqual(
+                properties["sound"],
+                {"$asset": "audio/hit.wav"},
+            )
             first, second = Behavior(), Behavior()
             first.settings["lives"] = 0
             first.direction.x = 99
@@ -56,6 +69,27 @@ class InspectorFieldTests(unittest.TestCase):
             self.assertEqual(Behavior.direction, Vec2(1, 2))
         finally:
             scene_types.unregister_module(Behavior.__module__)
+
+    def test_asset_widget_is_available_to_ui_scripts(self) -> None:
+        class Menu(UIScript):
+            music: str = inspector_field("", widget="asset")
+
+        Menu.__module__ = "inspector_fields_ui_test"
+        name = "inspector_fields_ui_test.Menu"
+        scene_types.register_ui_script(name, Menu)
+        try:
+            field = inspector_fields(Menu)["music"]
+            self.assertEqual(field.widget, "asset")
+            template = scene_types.ui_script_template(name)
+            self.assertEqual(
+                template,
+                {
+                    "type": name,
+                    "properties": {"music": "", "enabled": True},
+                },
+            )
+        finally:
+            scene_types.unregister_module(Menu.__module__)
 
     def test_inherited_fields_can_be_overridden(self) -> None:
         class Base(Script):

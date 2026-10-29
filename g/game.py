@@ -41,6 +41,7 @@ from .scene import LayerSelector, Scene, SceneManager
 from .timing import SceneTime
 
 if TYPE_CHECKING:
+    from .gui import GUIManager
     from .window import Window
 
 
@@ -73,6 +74,7 @@ class Game:
         resources: Resource manager used by scenes and components.
         network: Network session associated with this game.
         scenes: Scene registry and active-scene manager.
+        gui: GUI manager belonging to the current scene.
         presentation: Output scaling and window settings.
         project: Loaded project configuration, if any.
     """
@@ -343,6 +345,22 @@ class Game:
             (Camera): Camera for the current scene.
         """
         return self.scenes.current.camera
+
+    @property
+    def gui(self) -> GUIManager:
+        """Return the current scene's graphical GUI manager.
+
+        Raises:
+            RuntimeError: If presentation is disabled for the current scene.
+        """
+        from .gui import GUIManager
+
+        gui = self.scenes.current.gui
+        if not isinstance(gui, GUIManager):
+            raise RuntimeError(
+                "game.gui is unavailable when presentation is disabled"
+            )
+        return gui
 
     @property
     def _batch(self):
@@ -1434,8 +1452,14 @@ class Game:
         finally:
             self._stop()
 
-    def _handle_key_press(self, symbol: int, modifiers: int) -> None:
+    def _handle_key_press(
+        self,
+        symbol: int | None,
+        modifiers: int,
+    ) -> None:
         if self.scenes.input_blocked:
+            return
+        if symbol is None:
             return
         if self.scenes.current.gui.on_key_press(symbol, modifiers):
             return
@@ -1447,8 +1471,18 @@ class Game:
             for handler in self._key_down_handlers:
                 handler(key, active_modifiers)
 
-    def _handle_key_release(self, symbol: int, modifiers: int) -> None:
+    def _handle_key_release(
+        self,
+        symbol: int | None,
+        modifiers: int,
+    ) -> None:
         if self.scenes.input_blocked:
+            return
+        if symbol is None:
+            for key, active_modifiers in tuple(self.input._keys.items()):
+                self.input._release_key(key)
+                for handler in self._key_up_handlers:
+                    handler(key, active_modifiers)
             return
         if self.scenes.current.gui.on_key_release(symbol, modifiers):
             return

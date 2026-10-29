@@ -9,6 +9,8 @@ import pyglet
 
 from g import (
     Area,
+    AssetPath,
+    DataAssetRef,
     ButtonStyle,
     Collider,
     Button,
@@ -36,6 +38,7 @@ from g import (
     SceneFormatError,
     SceneSerializer,
     SceneTypeRegistry,
+    SCENE_VERSION,
     Script,
     ScrollView,
     Slider,
@@ -285,6 +288,40 @@ class PersistenceTests(unittest.TestCase):
         velocity = restored.objects[0].require_component(PhysicsBody).velocity
         self.assertIsInstance(velocity, Vec2)
         self.assertEqual(velocity, Vec2(12, -7))
+
+    def test_game_object_asset_property_round_trips_with_type(self) -> None:
+        obj = self.game.add(GameObject())
+        obj.properties["sound"] = AssetPath("audio/hit.wav")
+        obj.properties["item"] = DataAssetRef(
+            "items/health-potion.asset.json"
+        )
+        serializer = SceneSerializer(self.registry)
+
+        document = serializer.capture(
+            self.game.scenes.current,
+            asset_root=".",
+        )
+        self.assertEqual(
+            document.objects[0]["script_properties"],
+            {
+                "sound": {"$asset": "audio/hit.wav"},
+                "item": {
+                    "$data_asset": "items/health-potion.asset.json"
+                },
+            },
+        )
+
+        restored = serializer.restore(
+            self.game,
+            document,
+            asset_root=".",
+        )
+        sound = restored.objects[0].properties["sound"]
+        self.assertEqual(sound, "audio/hit.wav")
+        self.assertIsInstance(sound, AssetPath)
+        item = restored.objects[0].properties["item"]
+        self.assertEqual(item, "items/health-potion.asset.json")
+        self.assertIsInstance(item, DataAssetRef)
 
     def test_legacy_collider_filters_become_overrides(self) -> None:
         obj = self.game.add(GameObject())
@@ -693,8 +730,8 @@ class PersistenceTests(unittest.TestCase):
             "Pause",
             UIView(
                 CanvasLayout(),
-                transparent=True,
-                modal=True,
+                shows_below=True,
+                blocks_input_below=True,
                 pauses_below=True,
                 pauses_scene=True,
                 identifier="pause-view",
@@ -783,8 +820,8 @@ class PersistenceTests(unittest.TestCase):
         self.assertEqual(restored_scroll.scroll_speed, 24)
         restored_pause = restored.gui.get("Pause")
         self.assertEqual(restored_pause.id, "pause-view")
-        self.assertTrue(restored_pause.transparent)
-        self.assertTrue(restored_pause.modal)
+        self.assertTrue(restored_pause.shows_below)
+        self.assertTrue(restored_pause.blocks_input_below)
         self.assertTrue(restored_pause.pauses_below)
         self.assertTrue(restored_pause.pauses_scene)
 
@@ -1216,7 +1253,7 @@ class PersistenceTests(unittest.TestCase):
             raw = json.loads(filename.read_text())
             restored = SceneDocument.read(filename)
         self.assertEqual(raw["format"], "g.scene")
-        self.assertEqual(raw["version"], 1)
+        self.assertEqual(raw["version"], SCENE_VERSION)
         self.assertIn("layers", raw)
         self.assertNotIn("objects", raw)
         self.assertEqual(restored, document)

@@ -1,7 +1,7 @@
 """Scene serialization API.
 
 ``SCENE_FORMAT`` is ``"g.scene"`` and ``SCENE_VERSION`` is the currently
-supported scene document version (1). ``scene_types`` is the shared registry;
+supported scene document version (2). ``scene_types`` is the shared registry;
 ``scene_object`` and ``scene_component`` are its registration decorators.
 """
 
@@ -81,6 +81,8 @@ from .gui import (
 from .math import Vec2
 from .inspector import inspector_fields, public_field_names
 from .nodes import GameObject
+from .data_assets import DataAssetRef
+from .resources import AssetPath
 from .physics import (
     BodyType,
     PhysicsBody,
@@ -110,7 +112,7 @@ from .ui_script import UIElementScript, UIScript
 
 
 SCENE_FORMAT = "g.scene"
-SCENE_VERSION = 1
+SCENE_VERSION = 2
 JsonValue = None | bool | int | float | str | list["JsonValue"] | dict[str, "JsonValue"]
 PersistedType = TypeVar("PersistedType")
 ObjectType = TypeVar("ObjectType", bound=GameObject)
@@ -247,8 +249,8 @@ class SceneDocument:
                 "id": "hud",
                 "name": "HUD",
                 "startup": True,
-                "transparent": True,
-                "modal": False,
+                "shows_below": True,
+                "blocks_input_below": False,
                 "pauses_below": True,
                 "pauses_scene": False,
                 "scripts": [],
@@ -421,8 +423,8 @@ class SceneDocument:
                 )
             for property_name in (
                 "startup",
-                "transparent",
-                "modal",
+                "shows_below",
+                "blocks_input_below",
                 "pauses_below",
                 "pauses_scene",
             ):
@@ -565,6 +567,18 @@ class SceneLoadContext:
             ):
                 raise SceneFormatError("invalid Vec2 value")
             return Vec2(*coordinates)
+        if set(value) == {"$asset"}:
+            path = value["$asset"]
+            if not isinstance(path, str):
+                raise SceneFormatError("asset path must be a string")
+            return AssetPath(path)
+        if set(value) == {"$data_asset"}:
+            path = value["$data_asset"]
+            if not isinstance(path, str):
+                raise SceneFormatError(
+                    "Data Asset reference must be a string"
+                )
+            return DataAssetRef(path)
         if set(value) == {"$object"}:
             identifier = value["$object"]
             if not isinstance(identifier, str):
@@ -597,6 +611,10 @@ class SceneSaveContext:
             ) from None
 
     def encode(self, value: Any) -> JsonValue:
+        if isinstance(value, DataAssetRef):
+            return {"$data_asset": str(value)}
+        if isinstance(value, AssetPath):
+            return {"$asset": str(value)}
         if value is None or isinstance(value, (bool, int, float, str)):
             return value
         if isinstance(value, Vec2):
@@ -2955,8 +2973,8 @@ class SceneSerializer:
             "id": view.id,
             "name": name,
             "startup": startup,
-            "transparent": view.transparent,
-            "modal": view.modal,
+            "shows_below": view.shows_below,
+            "blocks_input_below": view.blocks_input_below,
             "pauses_below": view.pauses_below,
             "pauses_scene": view.pauses_scene,
             "scripts": [
@@ -3414,8 +3432,10 @@ class SceneSerializer:
                     name=name,
                 ),
             )
-        view.transparent = bool(record.get("transparent", True))
-        view.modal = bool(record.get("modal", False))
+        view.shows_below = bool(record.get("shows_below", True))
+        view.blocks_input_below = bool(
+            record.get("blocks_input_below", False)
+        )
         view.pauses_below = bool(record.get("pauses_below", True))
         view.pauses_scene = bool(record.get("pauses_scene", False))
         raw_elements = record.get("elements", [])
