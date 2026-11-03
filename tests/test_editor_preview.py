@@ -1649,9 +1649,35 @@ class ImGuiEditorTests(unittest.TestCase):
         self.assertEqual(
             buffer.entries(), (("lo\n", False), ("error\n", True), ("ok\n", False))
         )
+        buffer.clear_errors()
+        self.assertEqual(
+            buffer.entries(),
+            (("lo\n", False), ("ok\n", False)),
+        )
+        self.assertEqual(buffer.snapshot(), "lo\nok\n")
         buffer.clear()
         self.assertEqual(buffer.entries(), ())
         self.assertEqual(buffer.snapshot(), "")
+
+    def test_resolved_error_clears_only_console_error_output(
+        self,
+    ) -> None:
+        self.editor._console_buffer.clear()
+        self.editor._console_buffer.write("normal output\n")
+        self.editor._console_buffer.write(
+            "Script error: ValueError: broken\n",
+            error=True,
+        )
+        self.editor._status_logged_error = "ValueError: broken"
+        self.editor.state.error = None
+
+        self.editor._sync_console_error()
+
+        self.assertEqual(
+            self.editor._console_buffer.entries(),
+            (("normal output\n", False),),
+        )
+        self.assertIsNone(self.editor._status_logged_error)
 
     def test_console_draws_stdout_white_and_errors_red(self) -> None:
         self.editor._console_buffer.clear()

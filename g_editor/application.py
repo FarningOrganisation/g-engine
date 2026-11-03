@@ -306,6 +306,15 @@ class _ConsoleBuffer:
             self._entries.clear()
             self._characters = 0
 
+    def clear_errors(self) -> None:
+        with self._lock:
+            self._entries = deque(
+                entry for entry in self._entries if not entry[1]
+            )
+            self._characters = sum(
+                len(text) for text, _ in self._entries
+            )
+
     def snapshot(self) -> str:
         with self._lock:
             return "".join(text for text, _ in self._entries)
@@ -4303,11 +4312,8 @@ class ImGuiEditor(
 
 
     def _draw_status(self) -> None:
+        self._sync_console_error()
         error = self.state.error
-        if error != self._status_logged_error:
-            if error and error not in self._console_buffer.snapshot():
-                self._console_buffer.write(f"{error}\n", error=True)
-            self._status_logged_error = error
         flags = (
             imgui.WindowFlags_.no_title_bar
             | imgui.WindowFlags_.no_resize
@@ -4354,6 +4360,15 @@ class ImGuiEditor(
                 )
                 imgui.end_menu_bar()
         imgui.end()
+
+    def _sync_console_error(self) -> None:
+        error = self.state.error
+        if error != self._status_logged_error:
+            if error and error not in self._console_buffer.snapshot():
+                self._console_buffer.write(f"{error}\n", error=True)
+            elif error is None and self._status_logged_error is not None:
+                self._console_buffer.clear_errors()
+            self._status_logged_error = error
 
     def _draw_console(self) -> None:
         if self._begin_panel("Console"):

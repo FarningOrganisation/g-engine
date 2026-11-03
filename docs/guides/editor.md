@@ -250,7 +250,9 @@ Save authored changes before Play when they should persist.
 Runtime script errors show both the project location where the exception was
 raised and the script entry point called by the engine. The full Python
 traceback remains available below the summary. Click either location in the
-Console to open that exact line in VS Code.
+Console to open that exact line in VS Code. After the error is fixed and the
+editor recovers successfully, prior error and traceback entries are removed
+while normal Console output is preserved.
 
 ## Project validation
 
