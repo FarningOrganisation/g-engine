@@ -149,7 +149,11 @@ What this editor should do:
     - create uniquely named folders immediately from the Assets `+` menu
     - rename selected objects, GUI elements, layers, files, and folders inline
       with Return on macOS or F2 on Windows/Linux
-    - update known references in the open scene when an asset is renamed
+    - move selected files into folders by drag and drop
+    - expose the project root as a persistent `Assets Root` row and drop target
+    - update JSON references and recognized Python resource literals when an
+      asset is moved or renamed, while reporting ambiguous Python strings
+    - update project module registrations when registered scripts move
     - use typed, read-only asset-reference fields instead of filesystem browse
       controls
     - show an abbreviated project-relative path with a full-path tooltip and a

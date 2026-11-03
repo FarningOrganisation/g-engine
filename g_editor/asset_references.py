@@ -2,16 +2,32 @@
 
 from __future__ import annotations
 
+import ast
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
+from io import BytesIO
 import json
 import os
 from pathlib import Path
+import tokenize
 
 from g.persistence import JsonValue, SceneDocument
 from g.project import ProjectConfig
 
 _MAX_SCANNED_FILE_SIZE = 16 * 1024 * 1024
+_RESOURCE_LOAD_METHODS = {
+    "load_animation",
+    "load_font",
+    "load_image",
+    "load_sound",
+    "unload",
+}
+_RESOURCE_BUNDLE_KEYWORDS = {
+    "animations",
+    "fonts",
+    "images",
+    "sounds",
+}
 
 
 @dataclass(frozen=True)
@@ -22,26 +38,32 @@ class AssetReferenceRewrite:
     count: int
 
 
+@dataclass(frozen=True)
+class PythonAssetReferenceResult:
+    rewrites: tuple[AssetReferenceRewrite, ...]
+    ambiguous: tuple[str, ...]
+
+
 def rewrite_data_asset_references(
     asset_root: Path,
     old_path: str,
     new_path: str,
+    *,
+    excluded_paths: Sequence[Path] = (),
 ) -> tuple[AssetReferenceRewrite, ...]:
-    """Rewrite tagged file and Data Asset references in standalone assets."""
+    """Rewrite asset references in JSON assets other than open documents."""
     rewrites: list[AssetReferenceRewrite] = []
+    excluded = {path.resolve() for path in excluded_paths}
     try:
         for path in _json_files(asset_root.resolve()):
-            if not (
-                path.name.endswith(".asset.json")
-                or path.name.endswith(".asset-type.json")
-            ):
+            if path in excluded:
                 continue
             try:
                 before = path.read_bytes()
                 data = json.loads(before)
             except (OSError, UnicodeDecodeError, ValueError):
                 continue
-            count = _rewrite_tagged_references(data, old_path, new_path)
+            count = _rewrite_references(data, old_path, new_path)
             if not count:
                 continue
             after = (
@@ -56,6 +78,79 @@ def rewrite_data_asset_references(
             _replace_bytes(rewrite.path, rewrite.before)
         raise
     return tuple(rewrites)
+
+
+def rewrite_python_asset_references(
+    asset_root: Path,
+    old_path: str,
+    new_path: str,
+) -> PythonAssetReferenceResult:
+    """Rewrite exact asset literals passed to recognized resource APIs."""
+    root = asset_root.resolve()
+    rewrites: list[AssetReferenceRewrite] = []
+    ambiguous: list[str] = []
+    try:
+        for path in _python_files(root):
+            try:
+                before = path.read_bytes()
+                encoding, _ = tokenize.detect_encoding(
+                    BytesIO(before).readline
+                )
+                text = before.decode(encoding)
+                tree = ast.parse(text, filename=str(path))
+            except (OSError, SyntaxError, UnicodeDecodeError):
+                continue
+            recognized = _recognized_asset_literals(tree)
+            replacements: list[tuple[int, int, str]] = []
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Constant) or not isinstance(
+                    node.value,
+                    str,
+                ):
+                    continue
+                replacement = _renamed_path(
+                    node.value,
+                    old_path,
+                    new_path,
+                )
+                if replacement is None:
+                    continue
+                if id(node) not in recognized:
+                    ambiguous.append(
+                        f"{path.relative_to(root).as_posix()}:"
+                        f"{node.lineno}"
+                    )
+                    continue
+                start, end = _node_text_range(text, node)
+                replacements.append(
+                    (start, end, ascii(replacement))
+                )
+            if not replacements:
+                continue
+            updated = text
+            for start, end, replacement in sorted(
+                replacements,
+                reverse=True,
+            ):
+                updated = updated[:start] + replacement + updated[end:]
+            after = updated.encode(encoding)
+            _replace_bytes(path, after)
+            rewrites.append(
+                AssetReferenceRewrite(
+                    path,
+                    before,
+                    after,
+                    len(replacements),
+                )
+            )
+    except Exception:
+        for rewrite in reversed(rewrites):
+            _replace_bytes(rewrite.path, rewrite.before)
+        raise
+    return PythonAssetReferenceResult(
+        tuple(rewrites),
+        tuple(ambiguous),
+    )
 
 
 def find_asset_references(
@@ -171,6 +266,77 @@ def _json_files(root: Path) -> Iterator[Path]:
                 yield (Path(current) / name).resolve()
 
 
+def _python_files(root: Path) -> Iterator[Path]:
+    for current, directory_names, file_names in os.walk(root):
+        directory_names[:] = [
+            name for name in directory_names if not name.startswith(".")
+        ]
+        for name in file_names:
+            if name.endswith(".py") and not name.startswith("."):
+                yield (Path(current) / name).resolve()
+
+
+def _recognized_asset_literals(tree: ast.AST) -> set[int]:
+    recognized: set[int] = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call) or not isinstance(
+            node.func,
+            ast.Attribute,
+        ):
+            continue
+        if node.func.attr in _RESOURCE_LOAD_METHODS and node.args:
+            argument = node.args[0]
+            if isinstance(argument, ast.Constant) and isinstance(
+                argument.value,
+                str,
+            ):
+                recognized.add(id(argument))
+        if node.func.attr != "bundle":
+            continue
+        for keyword in node.keywords:
+            if keyword.arg not in _RESOURCE_BUNDLE_KEYWORDS:
+                continue
+            recognized.update(
+                id(child)
+                for child in _bundle_path_literals(keyword.value)
+            )
+    return recognized
+
+
+def _bundle_path_literals(value: ast.AST) -> Iterator[ast.Constant]:
+    if isinstance(value, ast.Constant) and isinstance(value.value, str):
+        yield value
+    elif isinstance(value, ast.Dict):
+        for child in value.values:
+            yield from _bundle_path_literals(child)
+    elif isinstance(value, (ast.List, ast.Set, ast.Tuple)):
+        for child in value.elts:
+            yield from _bundle_path_literals(child)
+
+
+def _node_text_range(
+    source: str,
+    node: ast.Constant,
+) -> tuple[int, int]:
+    if node.end_lineno is None or node.end_col_offset is None:
+        raise ValueError("Python asset literal has no source range")
+    lines = source.splitlines(keepends=True)
+    start_line = lines[node.lineno - 1]
+    end_line = lines[node.end_lineno - 1]
+    start_character = len(
+        start_line.encode("utf-8")[: node.col_offset].decode("utf-8")
+    )
+    end_character = len(
+        end_line.encode("utf-8")[: node.end_col_offset].decode("utf-8")
+    )
+    start = sum(len(line) for line in lines[: node.lineno - 1])
+    end = sum(len(line) for line in lines[: node.end_lineno - 1])
+    return (
+        start + start_character,
+        end + end_character,
+    )
+
+
 def _list(value: object) -> Sequence[object]:
     return value if isinstance(value, list) else ()
 
@@ -192,24 +358,28 @@ def _matching_strings(value: object, relative: str) -> Iterator[str]:
             yield from _matching_strings(item, relative)
 
 
-def _rewrite_tagged_references(
+def _rewrite_references(
     value: object,
     old_path: str,
     new_path: str,
 ) -> int:
     count = 0
     if isinstance(value, dict):
-        for tag in ("$asset", "$data_asset"):
-            current = value.get(tag)
+        for key, current in value.items():
             replacement = _renamed_path(current, old_path, new_path)
             if replacement is not None:
-                value[tag] = replacement
+                value[key] = replacement
                 count += 1
-        for item in value.values():
-            count += _rewrite_tagged_references(item, old_path, new_path)
+            else:
+                count += _rewrite_references(current, old_path, new_path)
     elif isinstance(value, list):
-        for item in value:
-            count += _rewrite_tagged_references(item, old_path, new_path)
+        for index, item in enumerate(value):
+            replacement = _renamed_path(item, old_path, new_path)
+            if replacement is not None:
+                value[index] = replacement
+                count += 1
+            else:
+                count += _rewrite_references(item, old_path, new_path)
     return count
 
 

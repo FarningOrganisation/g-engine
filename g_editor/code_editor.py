@@ -24,6 +24,39 @@ def _vscode_command() -> str:
     )
 
 
+def open_file_in_editor(
+    filename: str | Path,
+    *,
+    line: int | None = None,
+) -> Path:
+    path = Path(filename).expanduser().resolve()
+    if not path.is_file():
+        raise ValueError(f"Script source does not exist: {path}")
+    arguments = [_vscode_command(), "--reuse-window"]
+    if line is None:
+        arguments.append(str(path))
+    else:
+        arguments.extend(("--goto", f"{path}:{line}"))
+    try:
+        subprocess.run(
+            arguments,
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+    except subprocess.CalledProcessError as error:
+        detail = error.stderr.strip() or error.stdout.strip() or str(error)
+        raise ValueError(
+            f"Could not open script in VS Code: {detail}"
+        ) from error
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise ValueError(
+            f"Could not open script in VS Code: {error}"
+        ) from error
+    return path
+
+
 def open_script_in_editor(script_type: type[object]) -> Path:
     try:
         source = inspect.getsourcefile(script_type)
@@ -37,17 +70,4 @@ def open_script_in_editor(script_type: type[object]) -> Path:
         raise ValueError(
             f"Cannot locate source for {script_type.__name__}: {error}"
         ) from error
-    try:
-        subprocess.run(
-            [_vscode_command(), "--reuse-window", "--goto", f"{path}:{line}"],
-            check=True,
-            capture_output=True,
-            text=True,
-            timeout=10,
-        )
-    except subprocess.CalledProcessError as error:
-        detail = error.stderr.strip() or error.stdout.strip() or str(error)
-        raise ValueError(f"Could not open script in VS Code: {detail}") from error
-    except (OSError, subprocess.TimeoutExpired) as error:
-        raise ValueError(f"Could not open script in VS Code: {error}") from error
-    return path
+    return open_file_in_editor(path, line=line)

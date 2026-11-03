@@ -19,6 +19,25 @@ from g_editor.trust import ProjectTrustStore
 
 
 class ProjectConfigTests(unittest.TestCase):
+    def test_registered_module_can_be_renamed_in_place(self) -> None:
+        with TemporaryDirectory() as directory:
+            project = (
+                ProjectConfig.create(Path(directory))
+                .with_module("first")
+                .with_module("player")
+                .with_module("last")
+            )
+
+            renamed = project.with_renamed_module(
+                "player",
+                "characters.player",
+            )
+
+            self.assertEqual(
+                renamed.script_modules,
+                ("first", "characters.player", "last"),
+            )
+
     def test_new_script_import_invalidates_cached_directory_listing(self) -> None:
         module = "fresh_editor_component"
         with TemporaryDirectory() as directory:

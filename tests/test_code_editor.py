@@ -12,7 +12,11 @@ from g import (
     scene_ui_element_script,
     scene_ui_script,
 )
-from g_editor.code_editor import _vscode_command, open_script_in_editor
+from g_editor.code_editor import (
+    _vscode_command,
+    open_file_in_editor,
+    open_script_in_editor,
+)
 from g_editor.panels.inspector import InspectorPanel
 from g_editor.state import EditorState
 
@@ -33,6 +37,20 @@ class CodeEditorUIElementScript(UIElementScript):
 
 
 class CodeEditorTests(unittest.TestCase):
+    @patch("g_editor.code_editor._vscode_command", return_value="/bin/code")
+    @patch("g_editor.code_editor.subprocess.run")
+    def test_opens_file_using_existing_window(self, run, command) -> None:
+        path = open_file_in_editor(__file__)
+
+        self.assertEqual(path, Path(__file__).resolve())
+        run.assert_called_once_with(
+            ["/bin/code", "--reuse-window", str(path)],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+
     @patch("g_editor.code_editor.shutil.which", return_value="/bin/code")
     @patch("g_editor.code_editor.subprocess.run")
     def test_opens_source_at_class_using_existing_window(self, run, which) -> None:

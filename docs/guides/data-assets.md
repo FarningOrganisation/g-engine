@@ -36,9 +36,9 @@ created asset to edit its generated fields in the Inspector. List controls add,
 remove, and reorder entries. Nested list entries are expanded recursively.
 
 Typed reference pickers only enable Data Assets of the required type. Renaming
-a referenced file or Data Asset from the Assets panel updates tagged
+or moving a referenced file or Data Asset from the Assets panel updates
 references in scenes and standalone Data Asset files; undo and redo restore
-those references with the rename.
+those references with the asset operation.
 
 ## Loading Data Assets
 

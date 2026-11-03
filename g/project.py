@@ -426,6 +426,35 @@ class ProjectConfig:
             self.network,
         )
 
+    def with_renamed_module(
+        self,
+        old_module: str,
+        new_module: str,
+    ) -> ProjectConfig:
+        """Return a copy with a registered module renamed in place."""
+        if old_module not in self.script_modules:
+            return self
+        self.with_module(new_module)
+        modules = tuple(
+            dict.fromkeys(
+                new_module if current == old_module else current
+                for current in self.script_modules
+            )
+        )
+        return ProjectConfig(
+            self.path,
+            modules,
+            self.width,
+            self.height,
+            self.grid_cell_size,
+            self.scaling,
+            self.matte_color,
+            self.resizable,
+            self.fullscreen,
+            self.export,
+            self.network,
+        )
+
     def with_export(
         self,
         export: ProjectExportConfig,

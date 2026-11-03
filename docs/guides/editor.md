@@ -145,6 +145,8 @@ The panel supports:
 
 - Creating folders, scenes, Python scripts, Data Asset Types, and Data Assets
 - Rename, copy, paste, duplicate, delete, reveal, and refresh
+- Moving one or more selected files into folders by drag and drop
+- Moving files back to the project root using the persistent Assets Root row
 - Dragging files and folders from the operating system
 - Image previews and dimensions
 - Opening scenes and scripts
@@ -155,6 +157,11 @@ Missing resources are shown explicitly and can be cleared or replaced.
 
 Asset operations participate in undo and redo. Deleting a referenced asset
 requires confirmation and lists known references before proceeding.
+Renaming or moving an asset updates references in open scenes, JSON assets,
+and exact string literals passed to resource loading methods in Python
+scripts. Registered project-script module names follow moved or renamed
+Python files. Matching Python strings outside recognized resource calls are
+left unchanged and reported for manual review.
 
 Data Asset Types define reusable schemas, including nested lists and typed
 references to other Data Assets. See [Data Assets](data-assets.md) for the

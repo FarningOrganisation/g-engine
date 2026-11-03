@@ -17,6 +17,7 @@ from g import (
     ListView,
     Panel,
     ProgressBar,
+    ProjectConfig,
     Slider,
     SpriteAnimator,
     SpriteRenderer,
@@ -5460,6 +5461,98 @@ class ImGuiEditorTests(unittest.TestCase):
             reveal.assert_called_once_with(metadata)
             self.assertIsNone(self.editor.state.filename)
 
+    @patch("g_editor.panels.assets.open_file_in_editor")
+    def test_python_asset_opens_in_vscode(self, open_file) -> None:
+        with TemporaryDirectory(
+            dir=self.editor.state.asset_root
+        ) as directory:
+            script = Path(directory) / "behavior.py"
+            script.write_text("VALUE = 1\n", encoding="utf-8")
+            open_file.return_value = script.resolve()
+
+            self.editor._open_asset(script)
+
+            open_file.assert_called_once_with(script)
+            self.assertEqual(
+                self.editor.state.status,
+                "Opened behavior.py in VS Code",
+            )
+            self.assertIsNone(self.editor.state.error)
+
+    def test_python_asset_context_menu_offers_open_in_vscode(
+        self,
+    ) -> None:
+        with TemporaryDirectory(
+            dir=self.editor.state.asset_root
+        ) as directory:
+            script = Path(directory) / "behavior.py"
+            script.write_text("VALUE = 1\n", encoding="utf-8")
+            with (
+                patch(
+                    "g_editor.panels.assets.imgui.begin_popup_context_item",
+                    return_value=True,
+                ),
+                patch(
+                    "g_editor.panels.assets.imgui.menu_item",
+                    side_effect=lambda label, *args: (
+                        label == "Open in VSCode",
+                        False,
+                    ),
+                ) as menu_item,
+                patch(
+                    "g_editor.panels.assets.imgui.begin_menu",
+                    return_value=False,
+                ),
+                patch("g_editor.panels.assets.imgui.separator"),
+                patch("g_editor.panels.assets.imgui.end_popup"),
+                patch.object(self.editor, "_open_asset") as open_asset,
+            ):
+                self.editor._draw_asset_context_menu(script)
+
+            labels = [
+                item.args[0] for item in menu_item.call_args_list
+            ]
+            self.assertIn("Open in VSCode", labels)
+            open_asset.assert_called_once_with(script)
+
+    def test_asset_tree_draws_persistent_root_drop_row(self) -> None:
+        with patch.object(
+            self.editor,
+            "_draw_asset_directory",
+        ) as draw_directory:
+            self.editor._draw_asset_root()
+
+        draw_directory.assert_called_once_with(
+            self.editor.state.asset_root,
+            "Assets Root",
+            default_open=True,
+        )
+
+    def test_asset_can_move_from_folder_back_to_asset_root(self) -> None:
+        original_root = self.editor.state.asset_root
+        original_directory = self.editor._selected_asset_directory
+        with TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            nested = root / "nested"
+            nested.mkdir()
+            source = nested / "notes.txt"
+            source.write_text("hello", encoding="utf-8")
+            self.editor.state.asset_root = root
+            self.editor._selected_asset_directory = nested
+            try:
+                moved = self.editor._move_assets((source,), root)
+
+                self.assertEqual(moved, (root / source.name,))
+                self.assertTrue(moved[0].is_file())
+                self.assertFalse(source.exists())
+
+                self.editor._undo()
+                self.assertTrue(source.is_file())
+                self.assertFalse(moved[0].exists())
+            finally:
+                self.editor.state.asset_root = original_root
+                self.editor._selected_asset_directory = original_directory
+
     def test_asset_folder_creation_can_be_undone_and_redone(self) -> None:
         with TemporaryDirectory(
             dir=self.editor.state.asset_root
@@ -5501,6 +5594,11 @@ class ImGuiEditorTests(unittest.TestCase):
                 + "\n",
                 encoding="utf-8",
             )
+            script_path = Path(directory) / "behavior.py"
+            script_path.write_text(
+                f"image = resources.load_image({old_relative!r})\n",
+                encoding="utf-8",
+            )
 
             renamed = self.editor._rename_asset(
                 image_path,
@@ -5525,6 +5623,10 @@ class ImGuiEditorTests(unittest.TestCase):
                 ]["image"],
                 {"$asset": renamed_relative},
             )
+            self.assertIn(
+                f"load_image({renamed_relative!r})",
+                script_path.read_text(encoding="utf-8"),
+            )
 
             self.editor._undo()
             self.assertTrue(image_path.is_file())
@@ -5545,6 +5647,10 @@ class ImGuiEditorTests(unittest.TestCase):
                 ]["image"],
                 {"$asset": old_relative},
             )
+            self.assertIn(
+                f"load_image({old_relative!r})",
+                script_path.read_text(encoding="utf-8"),
+            )
 
             self.editor._redo()
             self.assertFalse(image_path.exists())
@@ -5554,6 +5660,175 @@ class ImGuiEditorTests(unittest.TestCase):
                     "values"
                 ]["image"],
                 {"$asset": renamed_relative},
+            )
+            self.assertIn(
+                f"load_image({renamed_relative!r})",
+                script_path.read_text(encoding="utf-8"),
+            )
+
+    def test_renaming_registered_script_updates_project_module(
+        self,
+    ) -> None:
+        with TemporaryDirectory(
+            dir=self.editor.state.asset_root
+        ) as directory:
+            root = Path(directory)
+            script = root / "logic.py"
+            script.write_text("VALUE = 1\n", encoding="utf-8")
+            self.editor.project = (
+                ProjectConfig.create(root).with_module("logic")
+            )
+            self.editor.project.write()
+
+            renamed = self.editor._rename_asset(
+                script,
+                "behavior.py",
+            )
+
+            assert self.editor.project is not None
+            self.assertEqual(
+                self.editor.project.script_modules,
+                ("behavior",),
+            )
+            self.editor._undo()
+            self.assertTrue(script.is_file())
+            self.assertFalse(renamed.exists())
+            assert self.editor.project is not None
+            self.assertEqual(
+                self.editor.project.script_modules,
+                ("logic",),
+            )
+            self.editor._redo()
+            self.assertFalse(script.exists())
+            self.assertTrue(renamed.is_file())
+            assert self.editor.project is not None
+            self.assertEqual(
+                self.editor.project.script_modules,
+                ("behavior",),
+            )
+
+    def test_asset_files_can_move_to_folder_and_update_references(
+        self,
+    ) -> None:
+        with TemporaryDirectory(
+            dir=self.editor.state.asset_root
+        ) as directory:
+            source_directory = Path(directory)
+            destination_directory = source_directory / "characters"
+            destination_directory.mkdir()
+            images = (
+                source_directory / "hero.png",
+                source_directory / "shadow.png",
+            )
+            for image in images:
+                pyglet.image.SolidColorImagePattern(
+                    (255, 255, 255, 255)
+                ).create_image(16, 16).save(str(image))
+            record = self.editor.state.add_sprite(images[0])
+            old_relative = images[0].relative_to(
+                self.editor.state.asset_root
+            ).as_posix()
+            prefab = source_directory / "hero.prefab.json"
+            prefab.write_text(
+                json.dumps({"image": old_relative}),
+                encoding="utf-8",
+            )
+            script = source_directory / "logic.py"
+            script.write_text(
+                "image = resources.load_image("
+                f"{old_relative!r})\n"
+                f"manual = {old_relative!r}\n",
+                encoding="utf-8",
+            )
+            self.editor.project = (
+                ProjectConfig.create(source_directory)
+                .with_module("logic")
+            )
+            self.editor.project.write()
+
+            moved = self.editor._move_assets(
+                (*images, script),
+                destination_directory,
+            )
+
+            self.assertEqual(
+                moved,
+                tuple(
+                    destination_directory / path.name
+                    for path in (*images, script)
+                ),
+            )
+            renderer = record["components"][0]  # type: ignore[index]
+            properties = renderer["properties"]  # type: ignore[index]
+            new_relative = moved[0].relative_to(
+                self.editor.state.asset_root
+            ).as_posix()
+            self.assertEqual(properties["image"], new_relative)  # type: ignore[index]
+            self.assertEqual(
+                json.loads(prefab.read_text(encoding="utf-8"))["image"],
+                new_relative,
+            )
+            moved_script = destination_directory / script.name
+            moved_source = moved_script.read_text(encoding="utf-8")
+            self.assertIn(
+                f"load_image({new_relative!r})",
+                moved_source,
+            )
+            self.assertIn(f"manual = {old_relative!r}", moved_source)
+            self.assertIn(
+                "matching Python string literals require manual review",
+                self.editor.state.status,
+            )
+            assert self.editor.project is not None
+            self.assertEqual(
+                self.editor.project.script_modules,
+                ("characters.logic",),
+            )
+
+            self.editor._undo()
+            self.assertTrue(
+                all(path.is_file() for path in (*images, script))
+            )
+            self.assertTrue(all(not path.exists() for path in moved))
+            restored = self.editor.state.selected
+            assert restored is not None
+            restored_renderer = restored["components"][0]  # type: ignore[index]
+            restored_properties = restored_renderer["properties"]  # type: ignore[index]
+            self.assertEqual(
+                restored_properties["image"],  # type: ignore[index]
+                old_relative,
+            )
+            self.assertEqual(
+                json.loads(prefab.read_text(encoding="utf-8"))["image"],
+                old_relative,
+            )
+            self.assertIn(
+                f"load_image({old_relative!r})",
+                script.read_text(encoding="utf-8"),
+            )
+            assert self.editor.project is not None
+            self.assertEqual(
+                self.editor.project.script_modules,
+                ("logic",),
+            )
+
+            self.editor._redo()
+            self.assertTrue(all(path.is_file() for path in moved))
+            self.assertTrue(
+                all(not path.exists() for path in (*images, script))
+            )
+            self.assertEqual(
+                json.loads(prefab.read_text(encoding="utf-8"))["image"],
+                new_relative,
+            )
+            self.assertIn(
+                f"load_image({new_relative!r})",
+                moved_script.read_text(encoding="utf-8"),
+            )
+            assert self.editor.project is not None
+            self.assertEqual(
+                self.editor.project.script_modules,
+                ("characters.logic",),
             )
 
     def test_asset_delete_and_duplicate_are_reversible(self) -> None:

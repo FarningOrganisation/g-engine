@@ -25,7 +25,9 @@ from imgui_bundle import imgui
 from ..asset_references import (
     find_asset_references,
     rewrite_data_asset_references,
+    rewrite_python_asset_references,
 )
+from ..code_editor import open_file_in_editor
 from ..panel_support import (
     ASSET_DRAG_PAYLOAD as _ASSET_DRAG_PAYLOAD,
     HIERARCHY_DRAG_PAYLOAD as _HIERARCHY_DRAG_PAYLOAD,
@@ -123,7 +125,7 @@ class AssetsPanel(EditorPanel):
                 "##asset-tree",
                 imgui.ImVec2(browser_width, available.y),
             ):
-                self._draw_asset_directory_contents(self.state.asset_root)
+                self._draw_asset_root()
                 available_space = imgui.get_content_region_avail()
                 imgui.invisible_button(
                     "##asset-empty-space",
@@ -136,6 +138,7 @@ class AssetsPanel(EditorPanel):
                     None,
                     empty_directory=self.state.asset_root,
                 )
+                self._accept_asset_folder_drop(self.state.asset_root)
                 self._accept_prefab_hierarchy_drop(self.state.asset_root)
             imgui.end_child()
             imgui.same_line()
@@ -198,6 +201,7 @@ class AssetsPanel(EditorPanel):
             self._selected_asset_directory = directory
             self._selected_asset = None
         self._draw_asset_context_menu(directory)
+        self._accept_asset_folder_drop(directory)
         self._accept_prefab_hierarchy_drop(directory)
         if directory != self.state.asset_root:
             self._draw_inline_rename(
@@ -211,6 +215,13 @@ class AssetsPanel(EditorPanel):
             return
         self._draw_asset_directory_contents(directory)
         imgui.tree_pop()
+
+    def _draw_asset_root(self) -> None:
+        self._draw_asset_directory(
+            self.state.asset_root,
+            "Assets Root",
+            default_open=True,
+        )
 
     def _draw_asset_directory_contents(self, directory: Path) -> None:
         for child in self._asset_directories:
@@ -319,6 +330,8 @@ class AssetsPanel(EditorPanel):
             action_label = (
                 "Load Scene"
                 if self._is_scene_asset(path)
+                else "Open in VSCode"
+                if path.suffix.lower() == ".py"
                 else "Open"
             )
             if imgui.menu_item(action_label, "", False)[0]:
@@ -407,6 +420,20 @@ class AssetsPanel(EditorPanel):
         imgui.set_drag_drop_payload_py_id(_ASSET_DRAG_PAYLOAD, 1)
         imgui.text(f"{len(self._asset_drag_paths)} assets" if len(self._asset_drag_paths) > 1 else path.name)
         imgui.end_drag_drop_source()
+
+    def _accept_asset_folder_drop(self, directory: Path) -> None:
+        if not imgui.begin_drag_drop_target():
+            return
+        payload = imgui.accept_drag_drop_payload_py_id(_ASSET_DRAG_PAYLOAD)
+        if payload is not None:
+            try:
+                self._move_assets(self._asset_drag_paths, directory)
+            except (OSError, ValueError, SceneFormatError) as error:
+                self.state.error = str(error)
+            finally:
+                self._asset_drag_path = None
+                self._asset_drag_paths = ()
+        imgui.end_drag_drop_target()
 
     def _select_asset(self, path: Path, *, additive: bool = False, range_select: bool = False) -> None:
         anchor = self._asset_selection_anchor
@@ -688,36 +715,105 @@ class AssetsPanel(EditorPanel):
         new_relative = destination.relative_to(self.state.asset_root)
         selected_asset = self._selected_asset
         selected_directory = self._selected_asset_directory
+        project_before = self.project
+        project_after = self._project_with_moved_script(
+            project_before,
+            source,
+            destination,
+        )
+        project_before_bytes = (
+            project_before.path.read_bytes()
+            if project_before is not None and project_before.path.is_file()
+            else None
+        )
+        open_filename = (
+            self.state.filename.resolve()
+            if self.state.filename is not None
+            else None
+        )
+        renamed_open_filename = (
+            destination if open_filename == source else None
+        )
         source.rename(destination)
+        reference_rewrites = []
         try:
             self.state.rename_asset_references(
                 old_relative.as_posix(),
                 new_relative.as_posix(),
                 record_history=False,
             )
-            reference_rewrites = rewrite_data_asset_references(
+            reference_rewrites.extend(
+                rewrite_data_asset_references(
+                    self.state.asset_root,
+                    old_relative.as_posix(),
+                    new_relative.as_posix(),
+                    excluded_paths=(
+                        (renamed_open_filename or open_filename,)
+                        if renamed_open_filename is not None
+                        or open_filename is not None
+                        else ()
+                    ),
+                )
+            )
+            python_result = rewrite_python_asset_references(
                 self.state.asset_root,
                 old_relative.as_posix(),
                 new_relative.as_posix(),
             )
+            reference_rewrites.extend(python_result.rewrites)
+            if project_after is not None and project_after != project_before:
+                project_after.write()
+                self.project = project_after
+            if renamed_open_filename is not None:
+                self.state.filename = renamed_open_filename
         except Exception:
+            for rewrite in reversed(reference_rewrites):
+                self._replace_asset_bytes(rewrite.path, rewrite.before)
             self.state.rename_asset_references(
                 new_relative.as_posix(),
                 old_relative.as_posix(),
                 record_history=False,
             )
             destination.rename(source)
+            if project_before is not None:
+                if project_before_bytes is None:
+                    project_before.path.unlink(missing_ok=True)
+                else:
+                    project_before.path.write_bytes(project_before_bytes)
+                self.project = project_before
+            self.state.filename = open_filename
             raise
+        project_after_bytes = (
+            project_after.path.read_bytes()
+            if project_after is not None and project_after.path.is_file()
+            else None
+        )
 
         def undo_rename() -> None:
-            for rewrite in reference_rewrites:
+            for rewrite in reversed(reference_rewrites):
                 self._replace_asset_bytes(rewrite.path, rewrite.before)
             destination.rename(source)
+            if project_before is not None:
+                if project_before_bytes is None:
+                    project_before.path.unlink(missing_ok=True)
+                else:
+                    project_before.path.write_bytes(project_before_bytes)
+                self.project = project_before
+            if renamed_open_filename is not None:
+                self.state.filename = open_filename
 
         def redo_rename() -> None:
             source.rename(destination)
             for rewrite in reference_rewrites:
                 self._replace_asset_bytes(rewrite.path, rewrite.after)
+            if project_after is not None:
+                if project_after_bytes is None:
+                    project_after.path.unlink(missing_ok=True)
+                else:
+                    project_after.path.write_bytes(project_after_bytes)
+                self.project = project_after
+            if renamed_open_filename is not None:
+                self.state.filename = renamed_open_filename
 
         self.state.commit_history_change(
             f"Renamed asset to {name}",
@@ -747,7 +843,251 @@ class AssetsPanel(EditorPanel):
             self._atlas_textures[destination / remainder] = cached
         self._refresh_assets()
         self.state.status = f"Renamed asset to {name}"
+        if python_result.ambiguous:
+            locations = ", ".join(python_result.ambiguous[:5])
+            remaining = len(python_result.ambiguous) - 5
+            if remaining > 0:
+                locations += f", and {remaining} more"
+            self.state.status += (
+                "; matching Python string literals require manual review: "
+                f"{locations}"
+            )
         return destination
+
+    @staticmethod
+    def _project_with_moved_script(
+        project: ProjectConfig | None,
+        source: Path,
+        destination: Path,
+    ) -> ProjectConfig | None:
+        if project is None or source.suffix.lower() != ".py":
+            return project
+        try:
+            old_module = project.module_for_path(source)
+        except ProjectFormatError:
+            return project
+        if old_module not in project.script_modules:
+            return project
+        new_module = project.module_for_path(destination)
+        return project.with_renamed_module(old_module, new_module)
+
+    def _move_assets(
+        self,
+        paths: tuple[Path, ...],
+        directory: Path,
+    ) -> tuple[Path, ...]:
+        root = self.state.asset_root.resolve()
+        directory = directory.resolve()
+        directory.relative_to(root)
+        if not directory.is_dir():
+            raise ValueError("asset move destination must be a folder")
+
+        moves: list[tuple[Path, Path, str, str]] = []
+        destinations: set[Path] = set()
+        for path in dict.fromkeys(paths):
+            source = path.resolve()
+            source.relative_to(root)
+            if not source.is_file():
+                raise ValueError(f"asset is not a file: {source.name}")
+            if source.parent == directory:
+                continue
+            destination = directory / source.name
+            if destination.exists() or destination in destinations:
+                raise ValueError(
+                    f"asset already exists in {directory.name}: "
+                    f"{source.name}"
+                )
+            destinations.add(destination)
+            moves.append(
+                (
+                    source,
+                    destination,
+                    source.relative_to(root).as_posix(),
+                    destination.relative_to(root).as_posix(),
+                )
+            )
+        if not moves:
+            return ()
+
+        before = self.state.begin_history_change()
+        completed_moves: list[tuple[Path, Path, str, str]] = []
+        completed_reference_moves: list[
+            tuple[Path, Path, str, str]
+        ] = []
+        reference_rewrites = []
+        ambiguous_python_references: list[str] = []
+        project_before = self.project
+        project_after = project_before
+        project_before_bytes = (
+            project_before.path.read_bytes()
+            if project_before is not None and project_before.path.is_file()
+            else None
+        )
+        if project_after is not None:
+            for source, destination, _, _ in moves:
+                project_after = self._project_with_moved_script(
+                    project_after,
+                    source,
+                    destination,
+                )
+        open_filename = (
+            self.state.filename.resolve()
+            if self.state.filename is not None
+            else None
+        )
+        moved_open_filename = next(
+            (
+                destination
+                for source, destination, _, _ in moves
+                if source == open_filename
+            ),
+            None,
+        )
+        excluded_paths = (
+            (moved_open_filename or open_filename,)
+            if moved_open_filename is not None or open_filename is not None
+            else ()
+        )
+        try:
+            for source, destination, old_relative, new_relative in moves:
+                source.rename(destination)
+                completed_moves.append(
+                    (source, destination, old_relative, new_relative)
+                )
+            for source, destination, old_relative, new_relative in moves:
+                self.state.rename_asset_references(
+                    old_relative,
+                    new_relative,
+                    record_history=False,
+                )
+                completed_reference_moves.append(
+                    (source, destination, old_relative, new_relative)
+                )
+                reference_rewrites.extend(
+                    rewrite_data_asset_references(
+                        root,
+                        old_relative,
+                        new_relative,
+                        excluded_paths=excluded_paths,
+                    )
+                )
+                python_result = rewrite_python_asset_references(
+                    root,
+                    old_relative,
+                    new_relative,
+                )
+                reference_rewrites.extend(python_result.rewrites)
+                ambiguous_python_references.extend(
+                    python_result.ambiguous
+                )
+            if project_after is not None and project_after != project_before:
+                project_after.write()
+                self.project = project_after
+            if moved_open_filename is not None:
+                self.state.filename = moved_open_filename
+        except Exception:
+            for rewrite in reversed(reference_rewrites):
+                self._replace_asset_bytes(rewrite.path, rewrite.before)
+            for source, destination, old_relative, new_relative in reversed(
+                completed_reference_moves
+            ):
+                self.state.rename_asset_references(
+                    new_relative,
+                    old_relative,
+                    record_history=False,
+                )
+            for source, destination, _, _ in reversed(completed_moves):
+                destination.rename(source)
+            if project_before is not None:
+                if project_before_bytes is None:
+                    project_before.path.unlink(missing_ok=True)
+                else:
+                    project_before.path.write_bytes(project_before_bytes)
+                self.project = project_before
+            self.state.filename = open_filename
+            raise
+        project_after_bytes = (
+            project_after.path.read_bytes()
+            if project_after is not None and project_after.path.is_file()
+            else None
+        )
+
+        def undo_move() -> None:
+            for rewrite in reversed(reference_rewrites):
+                self._replace_asset_bytes(rewrite.path, rewrite.before)
+            for source, destination, _, _ in reversed(moves):
+                destination.rename(source)
+            if project_before is not None:
+                if project_before_bytes is None:
+                    project_before.path.unlink(missing_ok=True)
+                else:
+                    project_before.path.write_bytes(project_before_bytes)
+                self.project = project_before
+            if moved_open_filename is not None:
+                self.state.filename = open_filename
+
+        def redo_move() -> None:
+            for source, destination, _, _ in moves:
+                source.rename(destination)
+            for rewrite in reference_rewrites:
+                self._replace_asset_bytes(rewrite.path, rewrite.after)
+            if project_after is not None:
+                if project_after_bytes is None:
+                    project_after.path.unlink(missing_ok=True)
+                else:
+                    project_after.path.write_bytes(project_after_bytes)
+                self.project = project_after
+            if moved_open_filename is not None:
+                self.state.filename = moved_open_filename
+
+        count = len(moves)
+        self.state.commit_history_change(
+            f"Moved {count} asset{'' if count == 1 else 's'}",
+            before,
+            undo_effect=undo_move,
+            redo_effect=redo_move,
+        )
+        moved_by_source = {
+            source: destination for source, destination, _, _ in moves
+        }
+        self._selected_assets = {
+            moved_by_source.get(path.resolve(), path)
+            for path in self._selected_assets
+        }
+        if self._selected_asset is not None:
+            self._selected_asset = moved_by_source.get(
+                self._selected_asset.resolve(),
+                self._selected_asset,
+            )
+        if self._asset_selection_anchor is not None:
+            self._asset_selection_anchor = moved_by_source.get(
+                self._asset_selection_anchor.resolve(),
+                self._asset_selection_anchor,
+            )
+        for source, destination, _, _ in moves:
+            cached = self._atlas_textures.pop(source, None)
+            if cached is not None:
+                self._atlas_textures[destination] = cached
+        self._selected_asset_directory = directory
+        self._refresh_assets()
+        self.state.error = None
+        self.state.status = (
+            f"Moved {count} asset{'' if count == 1 else 's'} "
+            f"to {directory.name}"
+        )
+        if ambiguous_python_references:
+            unique_locations = tuple(
+                dict.fromkeys(ambiguous_python_references)
+            )
+            locations = ", ".join(unique_locations[:5])
+            remaining = len(unique_locations) - 5
+            if remaining > 0:
+                locations += f", and {remaining} more"
+            self.state.status += (
+                "; matching Python string literals require manual review: "
+                f"{locations}"
+            )
+        return tuple(destination for _, destination, _, _ in moves)
 
     def _create_asset_file(self, name: str, content: str) -> Path:
         before = self.state.begin_history_change()
@@ -1141,6 +1481,15 @@ class AssetsPanel(EditorPanel):
             return
         if self._is_particle_asset(path):
             self._open_particle_asset(path)
+            return
+        if path.is_file() and path.suffix.lower() == ".py":
+            try:
+                opened = open_file_in_editor(path)
+            except ValueError as error:
+                self.state.error = str(error)
+            else:
+                self.state.status = f"Opened {opened.name} in VS Code"
+                self.state.error = None
             return
         self._reveal_asset(path)
 
