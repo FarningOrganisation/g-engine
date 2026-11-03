@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import platform
 from queue import Empty, Queue
+import re
 import sys
 import subprocess
 from tempfile import TemporaryDirectory
@@ -80,6 +81,7 @@ from .preferences import (
     resolve_theme,
 )
 from .component_tools import ComponentToolsPanel
+from .code_editor import open_file_in_editor
 from .collider_edit import (
     apply_geometry,
     drag_values,
@@ -178,6 +180,9 @@ _ASSET_CHECK_INTERVAL = 1.0
 _MAX_LISTED_REFERENCES = 12
 _ERROR_TEXT_COLOR = (1.0, 0.35, 0.3, 1.0)
 _STDOUT_TEXT_COLOR = (1.0, 1.0, 1.0, 1.0)
+_CONSOLE_LOCATION_PATTERN = re.compile(
+    r"^(Raised at|Script entry): (.+):(\d+) in (.+)$"
+)
 
 
 @dataclass(frozen=True)
@@ -189,6 +194,86 @@ class _EditorClipboard:
     source_selection_ids: tuple[str, ...]
     source_parent_identifier: str | None
     source_parent_identifiers: tuple[str | None, ...]
+
+
+@dataclass(frozen=True)
+class _ScriptErrorLocation:
+    path: Path
+    line: int
+    function: str
+
+    def format(self, label: str, root: Path) -> str:
+        relative = self.path.relative_to(root).as_posix()
+        return f"{label}: {relative}:{self.line} in {self.function}"
+
+
+def _script_error_summary(
+    error: BaseException,
+    asset_root: Path,
+) -> tuple[str, ...]:
+    root = asset_root.resolve()
+    summaries: list[str] = []
+    seen_errors: set[int] = set()
+
+    def visit(current: BaseException) -> None:
+        if id(current) in seen_errors:
+            return
+        seen_errors.add(id(current))
+        cause = current.__cause__
+        context = current.__context__ if cause is None else None
+        if cause is not None:
+            visit(cause)
+        elif context is not None and not current.__suppress_context__:
+            visit(context)
+        if isinstance(current, BaseExceptionGroup):
+            for child in current.exceptions:
+                visit(child)
+        locations: list[_ScriptErrorLocation] = []
+        for frame in traceback.extract_tb(current.__traceback__):
+            path = Path(frame.filename).expanduser().resolve()
+            try:
+                path.relative_to(root)
+            except ValueError:
+                continue
+            locations.append(
+                _ScriptErrorLocation(path, frame.lineno, frame.name)
+            )
+        if (
+            not locations
+            and isinstance(current, SyntaxError)
+            and current.filename is not None
+            and current.lineno is not None
+        ):
+            path = Path(current.filename).expanduser().resolve()
+            try:
+                path.relative_to(root)
+            except ValueError:
+                pass
+            else:
+                locations.append(
+                    _ScriptErrorLocation(path, current.lineno, "<module>")
+                )
+        if not locations:
+            return
+        summaries.append(
+            f"Script error: {type(current).__name__}: {current}"
+        )
+        raised = locations[-1]
+        entry = locations[0]
+        summaries.append(raised.format("Raised at", root))
+        summaries.append(entry.format("Script entry", root))
+
+    visit(error)
+    return tuple(summaries)
+
+
+def _print_script_error_summary(
+    error: BaseException,
+    asset_root: Path,
+) -> None:
+    summary = _script_error_summary(error, asset_root)
+    if summary:
+        print("\n".join(summary), file=sys.stderr)
 
 
 class _ConsoleBuffer:
@@ -495,6 +580,7 @@ class EnginePreview:
             self.state.error = self.load_error
             self.document_revision = self.state.revision
             print(f"Scene preview initialization failed: {self.load_error}", file=sys.stderr)
+            _print_script_error_summary(error, self.state.asset_root)
             traceback.print_exc()
         if self.game is not None and self.state.error == self._initialization_error:
             self.state.error = None
@@ -1752,6 +1838,7 @@ class ImGuiEditor(
             ValueError,
         ) as error:
             self.state.error = str(error)
+            _print_script_error_summary(error, self.state.asset_root)
 
     def _reload_changed_scripts(self) -> None:
         project = self.project
@@ -1771,6 +1858,7 @@ class ImGuiEditor(
             self._script_reload_error = str(error)
             self.state.error = self._script_reload_error
             print(f"Script reload failed: {error}", file=sys.stderr)
+            _print_script_error_summary(error, self.state.asset_root)
             return
         if self.state.error == self._script_reload_error:
             self.state.error = None
@@ -1869,6 +1957,7 @@ class ImGuiEditor(
         except Exception as error:
             self.state.error = str(error)
             print(f"Editor frame failed: {error}", file=sys.stderr)
+            _print_script_error_summary(error, self.state.asset_root)
             traceback.print_exc()
             if frame_started and recovery_state is not None:
                 io = imgui.get_io()
@@ -4291,7 +4380,29 @@ class ImGuiEditor(
                                 )),
                             )
                             for line in text.splitlines(keepends=True):
-                                imgui.text_unformatted(line.rstrip("\r\n"))
+                                display = line.rstrip("\r\n")
+                                location = _CONSOLE_LOCATION_PATTERN.match(
+                                    display
+                                )
+                                if location is not None:
+                                    clicked, _ = imgui.selectable(
+                                        display
+                                        + "##console-location-"
+                                        + location.group(2)
+                                        + ":"
+                                        + location.group(3),
+                                    )
+                                    if clicked:
+                                        self._open_console_location(
+                                            location.group(2),
+                                            int(location.group(3)),
+                                        )
+                                    if imgui.is_item_hovered():
+                                        imgui.set_tooltip(
+                                            "Open this line in VS Code"
+                                        )
+                                else:
+                                    imgui.text_unformatted(display)
                                 if not line.endswith(("\n", "\r")):
                                     imgui.same_line(0, 0)
                             imgui.pop_style_color()
@@ -4305,6 +4416,24 @@ class ImGuiEditor(
                     imgui.pop_font()
             imgui.end_child()
         imgui.end()
+
+    def _open_console_location(
+        self,
+        relative_path: str,
+        line: int,
+    ) -> None:
+        root = self.state.asset_root.resolve()
+        path = (root / relative_path).resolve()
+        try:
+            path.relative_to(root)
+            opened = open_file_in_editor(path, line=line)
+        except ValueError as error:
+            self.state.error = str(error)
+        else:
+            self.state.status = (
+                f"Opened {opened.name}:{line} in VS Code"
+            )
+            self.state.error = None
 
     def _open_export_dialog(self) -> None:
         project = self.project

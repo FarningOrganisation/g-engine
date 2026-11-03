@@ -247,6 +247,11 @@ using temporary runtime state. **Stop** restores the authored scene document.
 Gameplay mutations are not a substitute for editing and saving the scene.
 Save authored changes before Play when they should persist.
 
+Runtime script errors show both the project location where the exception was
+raised and the script entry point called by the engine. The full Python
+traceback remains available below the summary. Click either location in the
+Console to open that exact line in VS Code.
+
 ## Project validation
 
 The editor validates the project before entering Play mode and before export.

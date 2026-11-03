@@ -69,6 +69,8 @@ What this editor should do:
 - use bundled Inter typography throughout the editor
 - use a persistent dockable workspace with a useful default layout
 - keep action/error messages, asset-root path, and zoom in a fixed bottom status bar
+- summarize runtime script errors with raised and engine-entry locations, and
+  open either location at the exact line in VS Code from the Console
 - use a compact second viewport-toolbar row and ImGuizmo for transforms
     - expose Global and Local spaces for move and rotate
     - force multi-object movement to Global and keep scale Local

@@ -52,6 +52,7 @@ from g_editor.application import (
     _MacSaveDialog,
     _ConsoleBuffer,
     _TeeStream,
+    _script_error_summary,
     _set_editor_icon,
     run_editor,
 )
@@ -1594,6 +1595,47 @@ class ImGuiEditorTests(unittest.TestCase):
             self.editor._console_buffer.snapshot(),
         )
 
+    def test_script_error_summary_reports_entry_and_raised_frames(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            helper_scope: dict[str, object] = {}
+            entry_scope: dict[str, object] = {}
+            exec(
+                compile(
+                    "def fail():\n"
+                    "    raise ValueError('broken')\n",
+                    str(root / "helper.py"),
+                    "exec",
+                ),
+                helper_scope,
+            )
+            exec(
+                compile(
+                    "def run(fail):\n"
+                    "    fail()\n",
+                    str(root / "player.py"),
+                    "exec",
+                ),
+                entry_scope,
+            )
+            try:
+                entry_scope["run"](helper_scope["fail"])  # type: ignore[operator]
+            except ValueError as error:
+                summary = _script_error_summary(error, root)
+            else:
+                self.fail("script error was not raised")
+
+            self.assertEqual(
+                summary,
+                (
+                    "Script error: ValueError: broken",
+                    "Raised at: helper.py:2 in fail",
+                    "Script entry: player.py:2 in run",
+                ),
+            )
+
     def test_console_preserves_stdout_stderr_colors_and_trims_history(self) -> None:
         buffer = _ConsoleBuffer(maximum_characters=12)
         stdout = _TeeStream(StringIO(), buffer)
@@ -1646,6 +1688,73 @@ class ImGuiEditorTests(unittest.TestCase):
         self.assertAlmostEqual(colors[1].y, 0.35)
         self.assertAlmostEqual(colors[1].z, 0.3)
         self.assertEqual(pop.call_count, 2)
+
+    def test_console_script_location_opens_exact_vscode_line(
+        self,
+    ) -> None:
+        self.editor._console_buffer.clear()
+        self.editor._console_buffer.write(
+            "Raised at: scripts/player.py:42 in update\n",
+            error=True,
+        )
+        with (
+            patch.object(self.editor, "_begin_panel", return_value=True),
+            patch("g_editor.application.imgui.button", return_value=False),
+            patch("g_editor.application.imgui.same_line"),
+            patch(
+                "g_editor.application.imgui.checkbox",
+                return_value=(False, False),
+            ),
+            patch("g_editor.application.imgui.separator"),
+            patch(
+                "g_editor.application.imgui.begin_child",
+                return_value=True,
+            ),
+            patch("g_editor.application.imgui.end_child"),
+            patch("g_editor.application.imgui.end"),
+            patch("g_editor.application.imgui.set_scroll_here_y"),
+            patch("g_editor.application.imgui.push_font"),
+            patch("g_editor.application.imgui.pop_font"),
+            patch("g_editor.application.imgui.push_style_color"),
+            patch("g_editor.application.imgui.pop_style_color"),
+            patch(
+                "g_editor.application.imgui.selectable",
+                return_value=(True, False),
+            ) as selectable,
+            patch(
+                "g_editor.application.imgui.is_item_hovered",
+                return_value=False,
+            ),
+            patch.object(
+                self.editor,
+                "_open_console_location",
+            ) as open_location,
+        ):
+            self.editor._draw_console()
+
+        self.assertTrue(
+            selectable.call_args.args[0].startswith(
+                "Raised at: scripts/player.py:42 in update"
+            )
+        )
+        open_location.assert_called_once_with(
+            "scripts/player.py",
+            42,
+        )
+
+    @patch("g_editor.application.open_file_in_editor")
+    def test_console_location_opens_file_at_line(self, open_file) -> None:
+        path = self.editor.state.asset_root / "player.py"
+        open_file.return_value = path
+
+        self.editor._open_console_location("player.py", 42)
+
+        open_file.assert_called_once_with(path.resolve(), line=42)
+        self.assertEqual(
+            self.editor.state.status,
+            "Opened player.py:42 in VS Code",
+        )
+        self.assertIsNone(self.editor.state.error)
 
     def test_preview_load_errors_reach_console_and_object_inspector(self) -> None:
         record = self.editor.state.add_object("empty")
