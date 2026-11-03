@@ -125,7 +125,7 @@ class AssetsPanel(EditorPanel):
                 "##asset-tree",
                 imgui.ImVec2(browser_width, available.y),
             ):
-                self._draw_asset_root()
+                self._draw_asset_directory_contents(self.state.asset_root)
                 available_space = imgui.get_content_region_avail()
                 imgui.invisible_button(
                     "##asset-empty-space",
@@ -216,13 +216,6 @@ class AssetsPanel(EditorPanel):
         self._draw_asset_directory_contents(directory)
         imgui.tree_pop()
 
-    def _draw_asset_root(self) -> None:
-        self._draw_asset_directory(
-            self.state.asset_root,
-            "Assets Root",
-            default_open=True,
-        )
-
     def _draw_asset_directory_contents(self, directory: Path) -> None:
         for child in self._asset_directories:
             if child.parent == directory:
@@ -294,8 +287,12 @@ class AssetsPanel(EditorPanel):
                 else "Incompatible asset"
             )
         self._draw_asset_context_menu(path)
+        self._accept_asset_file_root_drop()
         if path.name.endswith(PREFAB_SUFFIX):
             self._accept_prefab_hierarchy_drop(path)
+
+    def _accept_asset_file_root_drop(self) -> None:
+        self._accept_asset_folder_drop(self.state.asset_root)
 
     def _draw_asset_context_menu(
         self,

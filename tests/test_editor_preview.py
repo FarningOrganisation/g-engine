@@ -5650,18 +5650,52 @@ class ImGuiEditorTests(unittest.TestCase):
             self.assertIn("Open in VSCode", labels)
             open_asset.assert_called_once_with(script)
 
-    def test_asset_tree_draws_persistent_root_drop_row(self) -> None:
+    def test_asset_file_rows_route_drops_to_asset_root(self) -> None:
         with patch.object(
             self.editor,
-            "_draw_asset_directory",
-        ) as draw_directory:
-            self.editor._draw_asset_root()
+            "_accept_asset_folder_drop",
+        ) as accept_drop:
+            self.editor._accept_asset_file_root_drop()
 
-        draw_directory.assert_called_once_with(
+        accept_drop.assert_called_once_with(
             self.editor.state.asset_root,
-            "Assets Root",
-            default_open=True,
         )
+
+    def test_asset_file_row_accepts_root_drop(self) -> None:
+        path = self.editor.state.asset_root / "notes.txt"
+        item_minimum = Mock(x=1.0, y=2.0)
+        item_maximum = Mock(x=3.0, y=4.0)
+        with (
+            patch("g_editor.panels.assets.imgui.begin_disabled"),
+            patch(
+                "g_editor.panels.assets.imgui.selectable",
+                return_value=(False, False),
+            ),
+            patch(
+                "g_editor.panels.assets.imgui.get_item_rect_min",
+                return_value=item_minimum,
+            ),
+            patch(
+                "g_editor.panels.assets.imgui.get_item_rect_max",
+                return_value=item_maximum,
+            ),
+            patch("g_editor.panels.assets.imgui.end_disabled"),
+            patch.object(
+                self.editor,
+                "_is_renaming",
+                return_value=False,
+            ),
+            patch.object(self.editor, "_draw_inline_rename"),
+            patch.object(self.editor, "_draw_asset_drag_source"),
+            patch.object(self.editor, "_draw_asset_context_menu"),
+            patch.object(
+                self.editor,
+                "_accept_asset_file_root_drop",
+            ) as accept_root_drop,
+        ):
+            self.editor._draw_asset_file(path)
+
+        accept_root_drop.assert_called_once_with()
 
     def test_asset_can_move_from_folder_back_to_asset_root(self) -> None:
         original_root = self.editor.state.asset_root

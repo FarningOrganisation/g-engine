@@ -153,7 +153,8 @@ What this editor should do:
     - rename selected objects, GUI elements, layers, files, and folders inline
       with Return on macOS or F2 on Windows/Linux
     - move selected files into folders by drag and drop
-    - expose the project root as a persistent `Assets Root` row and drop target
+    - move selected files back to the project root by dropping them onto any
+      normal asset-file row
     - update JSON references and recognized Python resource literals when an
       asset is moved or renamed, while reporting ambiguous Python strings
     - update project module registrations when registered scripts move

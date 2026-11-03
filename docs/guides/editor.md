@@ -146,7 +146,8 @@ The panel supports:
 - Creating folders, scenes, Python scripts, Data Asset Types, and Data Assets
 - Rename, copy, paste, duplicate, delete, reveal, and refresh
 - Moving one or more selected files into folders by drag and drop
-- Moving files back to the project root using the persistent Assets Root row
+- Moving files back to the project root by dropping them onto any asset file
+  row
 - Dragging files and folders from the operating system
 - Image previews and dimensions
 - Opening scenes and scripts
