@@ -2,7 +2,7 @@
 
 from g import AnimationHandle, Script, Vec2, scene_component
 
-from ghost import Ghost
+from sprites.ghost import Ghost
 from player import Player
 
 

@@ -64,7 +64,7 @@
           "name": "Images",
           "first_gid": 0,
           "images": [
-            "floor.png",
+            "sprites/floor.png",
             "wall.png",
             "stair.png"
           ],
@@ -698,7 +698,7 @@
           "name": "player",
           "enabled": true,
           "visible": true,
-          "z_index": 6,
+          "z_index": 7,
           "render_behind_parent": false,
           "offset_x": 0,
           "offset_y": 0,
@@ -763,7 +763,7 @@
               "name": "sword_player",
               "enabled": true,
               "visible": true,
-              "z_index": 5,
+              "z_index": 6,
               "render_behind_parent": true,
               "offset_x": 0,
               "offset_y": 0,
@@ -813,7 +813,7 @@
           "name": "enemies",
           "enabled": true,
           "visible": true,
-          "z_index": 2,
+          "z_index": 3,
           "render_behind_parent": false,
           "offset_x": 0,
           "offset_y": 0,
@@ -849,7 +849,7 @@
               "name": "ghost",
               "enabled": true,
               "visible": true,
-              "z_index": 4,
+              "z_index": 5,
               "render_behind_parent": false,
               "offset_x": 0,
               "offset_y": 0,
@@ -881,7 +881,7 @@
                 {
                   "type": "g.sprite_renderer",
                   "properties": {
-                    "image": "ghost.png",
+                    "image": "sprites/ghost.png",
                     "opacity": 255,
                     "visible": true,
                     "screen_space": false,
@@ -903,7 +903,7 @@
               "name": "ghost",
               "enabled": true,
               "visible": true,
-              "z_index": 3,
+              "z_index": 4,
               "render_behind_parent": false,
               "offset_x": 0,
               "offset_y": 0,
@@ -935,7 +935,7 @@
                 {
                   "type": "g.sprite_renderer",
                   "properties": {
-                    "image": "ghost.png",
+                    "image": "sprites/ghost.png",
                     "opacity": 255,
                     "visible": true,
                     "screen_space": false,
@@ -959,7 +959,7 @@
           "name": "game",
           "enabled": true,
           "visible": true,
-          "z_index": 1,
+          "z_index": 2,
           "render_behind_parent": false,
           "offset_x": 0,
           "offset_y": 0,
@@ -1003,7 +1003,7 @@
           "name": "chest",
           "enabled": true,
           "visible": true,
-          "z_index": 0,
+          "z_index": 1,
           "render_behind_parent": false,
           "offset_x": 0,
           "offset_y": 0,
@@ -1035,7 +1035,55 @@
             {
               "type": "g.sprite_renderer",
               "properties": {
-                "image": "chest.png",
+                "image": "sprites/chest.png",
+                "opacity": 255,
+                "visible": true,
+                "screen_space": false,
+                "enabled": true
+              }
+            }
+          ],
+          "children": []
+        },
+        {
+          "id": "f7894f5b-3ef1-4955-9e40-e1f71a9fe8ac",
+          "type": "g.game_object",
+          "name": "heart_empty",
+          "enabled": true,
+          "visible": true,
+          "z_index": 0,
+          "render_behind_parent": false,
+          "offset_x": 0,
+          "offset_y": 0,
+          "scale_x": 1,
+          "scale_y": 1,
+          "opacity": 255,
+          "transform": {
+            "position": {
+              "$vec2": [
+                0,
+                0
+              ]
+            },
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ]
+          },
+          "speed": {
+            "$vec2": [
+              0,
+              0
+            ]
+          },
+          "properties": {},
+          "script_properties": {},
+          "components": [
+            {
+              "type": "g.sprite_renderer",
+              "properties": {
+                "image": "sprites/heart_empty.png",
                 "opacity": 255,
                 "visible": true,
                 "screen_space": false,
