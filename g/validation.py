@@ -19,6 +19,7 @@ from .data_assets import (
     DataAssetLibrary,
     DataAssetType,
 )
+from .fields import inspector_fields
 from .persistence import (
     JsonValue,
     SceneDocument,
@@ -78,6 +79,7 @@ _GUI_TYPES = {
     "canvas",
     "grid",
     "hbox",
+    "image",
     "label",
     "panel",
     "scroll",
@@ -657,12 +659,15 @@ def _validate_object_tree(
                     ))
                     continue
                 component_type = component.get("type")
+                codec = None
                 try:
                     if not isinstance(component_type, str):
                         raise SceneFormatError(
                             "serialized component type must be a string"
                         )
-                    scene_types.component_codec_for_name(component_type)
+                    codec = scene_types.component_codec_for_name(
+                        component_type
+                    )
                 except SceneFormatError as error:
                     issues.append(ValidationIssue(
                         "type.component",
@@ -671,6 +676,18 @@ def _validate_object_tree(
                         f"{location}.components[{index}]",
                         "Register the component from a project script or remove it.",
                     ))
+                if codec is not None and isinstance(component_type, str):
+                    properties = component.get("properties", {})
+                    if isinstance(properties, dict):
+                        _validate_required_component_fields(
+                            path,
+                            location,
+                            record,
+                            component_type,
+                            codec.value_type,
+                            properties,
+                            issues,
+                        )
     for location, record in records:
         for reference_location, identifier in _object_references(
             record,
@@ -684,6 +701,44 @@ def _validate_object_tree(
                     reference_location,
                     "Select an existing object or clear the reference.",
                 ))
+
+
+def _validate_required_component_fields(
+    path: Path,
+    location: str,
+    record: dict[str, JsonValue],
+    component_type: str,
+    value_type: type,
+    properties: dict[str, JsonValue],
+    issues: list[ValidationIssue],
+) -> None:
+    object_name = str(
+        record.get("name")
+        or record.get("id")
+        or "Object"
+    )
+    component_name = component_type.rsplit(".", 1)[-1]
+    for field_name, field in inspector_fields(value_type).items():
+        value = properties.get(field_name, field.default)
+        if not field.is_required_value_missing(value):
+            continue
+        kind = (
+            "Data Asset"
+            if field.data_asset_type is not None
+            else f"{field.asset_kind.title()} asset"
+            if field.asset_kind is not None
+            else "Object"
+        )
+        issues.append(ValidationIssue(
+            "field.required",
+            (
+                f"{object_name} -> {component_name} -> "
+                f"{field_name}: required {kind} is not assigned"
+            ),
+            path,
+            f"{location}.components.{component_type}.{field_name}",
+            "Assign the required field in the Inspector.",
+        ))
 
 
 def _validate_gui_tree(

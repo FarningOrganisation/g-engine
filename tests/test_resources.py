@@ -265,6 +265,18 @@ class ResourceManagerTests(unittest.TestCase):
         self.assertIs(first, second)
         sound_type.assert_called_once_with(Path("assets/jump.wav").resolve())
 
+    @patch("g.resources.ParticleEffectDefinition.read")
+    def test_load_particle_caches_definition(self, read: Mock) -> None:
+        manager = ResourceManager()
+
+        first = manager.load_particle("effects/sparks.particle.json")
+        second = manager.load_particle("effects/sparks.particle.json")
+
+        self.assertIs(first, second)
+        read.assert_called_once_with(
+            Path("effects/sparks.particle.json").resolve()
+        )
+
     @patch("g.resources.pyglet.font.add_file")
     @patch("g.resources.TTFont")
     def test_load_font_returns_cached_resource(

@@ -7,7 +7,7 @@ import pymunk
 
 from g import Area, BodyType, Collider, ColliderMode, Game, GameObject, PhysicsBody, PlatformerMotor, SceneSerializer, TopDownMotor
 from g.components.renderer_utils import _transform_point
-from g.inspector import inspector_fields
+from g.fields import inspector_fields
 from g.persistence import scene_types
 
 

@@ -6,7 +6,7 @@ import pyglet
 from pyglet.graphics.shader import Shader, ShaderProgram
 
 from .renderer import Renderer
-from ..inspector import inspector_field
+from .. import fields
 from ..math import Vec2
 from ..resources import Image, source_of
 from ..runtime import NullDrawable, presentation_enabled
@@ -79,14 +79,14 @@ class RepeatingImageRenderer(Renderer):
     """
 
     __inspector_fields__ = {
-        "image": inspector_field(None, widget="image", tooltip="Image repeated across the viewport. May be empty."),
-        "tile_size": inspector_field(Vec2(64, 64), minimum=0.001, tooltip="Displayed width and height of each image tile, in screen pixels."),
-        "repeat_x": inspector_field(True, tooltip="Repeat the image horizontally."),
-        "repeat_y": inspector_field(True, tooltip="Repeat the image vertically."),
-        "offset": inspector_field(Vec2(), tooltip="Screen-pixel offset of the image pattern."),
-        "parallax": inspector_field(Vec2(), tooltip="Per-axis camera translation factor: 0 is fixed, 1 matches world translation. Zoom and rotation are ignored."),
-        "scroll_speed": inspector_field(Vec2(), tooltip="Automatic pattern movement in pixels per simulation second."),
-        "opacity": inspector_field(255, minimum=0, maximum=255, tooltip="Opacity from transparent to opaque."),
+        "image": fields.value(None, widget="image", tooltip="Image repeated across the viewport. May be empty."),
+        "tile_size": fields.value(Vec2(64, 64), minimum=0.001, tooltip="Displayed width and height of each image tile, in screen pixels."),
+        "repeat_x": fields.value(True, tooltip="Repeat the image horizontally."),
+        "repeat_y": fields.value(True, tooltip="Repeat the image vertically."),
+        "offset": fields.value(Vec2(), tooltip="Screen-pixel offset of the image pattern."),
+        "parallax": fields.value(Vec2(), tooltip="Per-axis camera translation factor: 0 is fixed, 1 matches world translation. Zoom and rotation are ignored."),
+        "scroll_speed": fields.value(Vec2(), tooltip="Automatic pattern movement in pixels per simulation second."),
+        "opacity": fields.value(255, minimum=0, maximum=255, tooltip="Opacity from transparent to opaque."),
     }
 
     def __init__(

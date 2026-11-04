@@ -7,7 +7,7 @@ from math import isfinite
 from .base import Component, requires_components
 from .sprite_animation import SpriteAnimation
 from .sprite_renderer import SpriteRenderer
-from ..inspector import inspector_field
+from .. import fields
 from ..resources import Animation, Image
 
 @requires_components(SpriteRenderer)
@@ -22,9 +22,9 @@ class SpriteAnimator(Component):
         autoplay: Whether playback starts automatically.
     """
     __inspector_fields__ = {
-        "initial_state": inspector_field("default", widget="animation", tooltip="Animation state selected on startup."),
-        "autoplay": inspector_field(True, widget="animation", tooltip="Start playing the initial animation automatically."),
-        "states": inspector_field(
+        "initial_state": fields.value("default", widget="animation", tooltip="Animation state selected on startup."),
+        "autoplay": fields.value(True, widget="animation", tooltip="Start playing the initial animation automatically."),
+        "states": fields.value(
             [{"name": "default", "loop": True, "image": None, "animated": False}],
             widget="animation", tooltip="Named states using an image, animation asset, or timed image frames.",
         ),

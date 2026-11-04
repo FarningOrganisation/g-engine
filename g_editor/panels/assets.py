@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from fnmatch import fnmatchcase
 import keyword
 import os
 from pathlib import Path
@@ -20,12 +21,13 @@ from g.data_assets import (
     DataAssetLibrary,
     DataAssetType,
 )
-from imgui_bundle import imgui
+from imgui_bundle import icons_fontawesome_6, imgui
 
 from ..asset_references import (
     find_asset_references,
     rewrite_data_asset_references,
     rewrite_python_asset_references,
+    rewrite_python_module_references,
 )
 from ..code_editor import open_file_in_editor
 from ..panel_support import (
@@ -35,21 +37,29 @@ from ..panel_support import (
     AssetPickerTarget as _AssetPickerTarget,
 )
 from ..prefab import PREFAB_SUFFIX, PrefabDocument
+from ..preferences import AssetBrowserMode
 from ..state import EditorSnapshot, new_scene_document
 from ..ui import (
     AssetField,
     color as _color,
     flag as _flag,
+    icon_button,
 )
 from .base import EditorPanel
 from g.particles import ParticleEffectDefinition, particle_preset
 
 
 class AssetsPanel(EditorPanel):
+    @staticmethod
+    def _asset_browser_has_focus() -> bool:
+        return imgui.is_window_focused(
+            _flag(imgui.FocusedFlags_.root_and_child_windows)
+        )
+
     def _draw_assets(self) -> None:
         if self._begin_panel("Assets"):
             self._asset_item_rects.clear()
-            if imgui.is_window_focused():
+            if self._asset_browser_has_focus():
                 self._shortcut_context = "assets"
             window_position = imgui.get_window_pos()
             window_size = imgui.get_window_size()
@@ -77,25 +87,21 @@ class AssetsPanel(EditorPanel):
             else:
                 imgui.text_disabled(str(self.state.asset_root))
             imgui.same_line()
-            if imgui.button("+##asset-actions"):
+            if icon_button(
+                icons_fontawesome_6.ICON_FA_PLUS,
+                "asset-actions",
+                "Asset actions",
+            ):
                 imgui.open_popup("Asset Actions")
             if imgui.begin_popup("Asset Actions"):
                 if imgui.menu_item("New Folder", "", False)[0]:
-                    try:
-                        directory = self._create_asset_folder()
-                        self._begin_rename(
-                            "asset",
-                            str(directory),
-                            directory.name,
-                        )
-                    except (OSError, ValueError) as error:
-                        self.state.error = str(error)
+                    self._begin_create_named_asset("folder")
                 if imgui.menu_item("New Python Script", "", False)[0]:
                     self._begin_create_python_script()
                 if imgui.menu_item("New Scene", "", False)[0]:
-                    self._create_asset_scene()
+                    self._begin_create_named_asset("scene")
                 if imgui.menu_item("New Particle Effect", "", False)[0]:
-                    self._create_particle_asset()
+                    self._begin_create_named_asset("particle")
                 if imgui.menu_item("New Data Asset Type", "", False)[0]:
                     self._begin_create_data_asset_type()
                 self._draw_create_data_asset_menu()
@@ -111,6 +117,13 @@ class AssetsPanel(EditorPanel):
                 imgui.end_popup()
             imgui.separator()
             available = imgui.get_content_region_avail()
+            self._draw_asset_browser_toolbar(available.x)
+            if (
+                not self._asset_search.strip()
+                and self._asset_browser_mode == "browse"
+            ):
+                self._draw_asset_browse_navigation()
+            available = imgui.get_content_region_avail()
             preview_width = min(
                 260.0,
                 max(150.0, available.x * 0.36),
@@ -125,7 +138,14 @@ class AssetsPanel(EditorPanel):
                 "##asset-tree",
                 imgui.ImVec2(browser_width, available.y),
             ):
-                self._draw_asset_directory_contents(self.state.asset_root)
+                if self._asset_search.strip():
+                    self._draw_asset_search_results()
+                elif self._asset_browser_mode == "browse":
+                    self._draw_asset_browse_contents()
+                else:
+                    self._draw_asset_directory_contents(
+                        self.state.asset_root
+                    )
                 available_space = imgui.get_content_region_avail()
                 imgui.invisible_button(
                     "##asset-empty-space",
@@ -136,10 +156,11 @@ class AssetsPanel(EditorPanel):
                 )
                 self._draw_asset_context_menu(
                     None,
-                    empty_directory=self.state.asset_root,
+                    empty_directory=self._asset_file_drop_directory(),
                 )
-                self._accept_asset_folder_drop(self.state.asset_root)
-                self._accept_prefab_hierarchy_drop(self.state.asset_root)
+                drop_directory = self._asset_file_drop_directory()
+                self._accept_asset_folder_drop(drop_directory)
+                self._accept_prefab_hierarchy_drop(drop_directory)
             imgui.end_child()
             imgui.same_line()
             if imgui.begin_child(
@@ -172,6 +193,363 @@ class AssetsPanel(EditorPanel):
         ) and imgui.is_mouse_clicked(
             _flag(imgui.MouseButton_.left)
         )
+
+    def _draw_asset_browser_toolbar(self, width: float) -> None:
+        self._asset_search = self._draw_asset_search_box(
+            self._asset_search,
+            "asset-search",
+            width - 72.0,
+            focus=self._asset_search_focus_pending,
+        )
+        self._asset_search_focus_pending = False
+        imgui.same_line()
+        if icon_button(
+            icons_fontawesome_6.ICON_FA_FOLDER_TREE,
+            "asset-browser-tree",
+            "Tree view",
+            selected=self._asset_browser_mode == "tree",
+        ):
+            self._set_asset_browser_mode("tree")
+        imgui.same_line()
+        if icon_button(
+            icons_fontawesome_6.ICON_FA_LIST,
+            "asset-browser-browse",
+            "Browse view",
+            selected=self._asset_browser_mode == "browse",
+        ):
+            self._set_asset_browser_mode("browse")
+
+    @staticmethod
+    def _draw_asset_search_box(
+        value: str,
+        identifier: str,
+        width: float,
+        *,
+        focus: bool = False,
+    ) -> str:
+        imgui.text_disabled(
+            icons_fontawesome_6.ICON_FA_MAGNIFYING_GLASS
+        )
+        imgui.same_line()
+        if focus:
+            imgui.set_keyboard_focus_here()
+        clear_width = 28.0 if value else 0.0
+        imgui.set_next_item_width(
+            max(80.0, width - clear_width - 24.0)
+        )
+        _, value = imgui.input_text(
+            f"##{identifier}",
+            value,
+        )
+        if (
+            imgui.is_item_active()
+            and imgui.is_key_pressed(imgui.Key.escape)
+        ):
+            value = ""
+        if value:
+            imgui.same_line()
+            if icon_button(
+                icons_fontawesome_6.ICON_FA_XMARK,
+                f"clear-{identifier}",
+                "Clear asset search",
+            ):
+                value = ""
+        return value
+
+    def _set_asset_browser_mode(
+        self,
+        mode: AssetBrowserMode,
+    ) -> None:
+        if mode == self._asset_browser_mode:
+            return
+        self._asset_browser_mode = mode
+        if (
+            mode == "browse"
+            and self._selected_asset_directory.is_dir()
+            and self._selected_asset_directory.is_relative_to(
+                self.state.asset_root
+            )
+        ):
+            self._asset_browser_directory = (
+                self._selected_asset_directory
+            )
+        self._preferences.asset_browser_mode = mode
+        if self._preferences_path is None:
+            return
+        try:
+            self._preferences.save(self._preferences_path)
+        except OSError as error:
+            self.state.error = (
+                f"Could not save editor settings: {error}"
+            )
+
+    @staticmethod
+    def _asset_matches_search(
+        path: Path,
+        query: str,
+        asset_root: Path,
+    ) -> bool:
+        terms = query.casefold().split()
+        if not terms:
+            return True
+        relative = path.relative_to(asset_root).as_posix().casefold()
+        name = path.name.casefold()
+        for term in terms:
+            if any(character in term for character in "*?["):
+                candidate = relative if "/" in term else name
+                matched = fnmatchcase(candidate, term)
+                if (
+                    not matched
+                    and term.startswith("**/")
+                ):
+                    matched = fnmatchcase(candidate, term[3:])
+                if not matched:
+                    return False
+            elif term not in relative:
+                return False
+        return True
+
+    def _draw_asset_search_results(self) -> None:
+        query = self._asset_search.strip()
+        matches = tuple(
+            path
+            for path in self._asset_files
+            if self._asset_matches_search(
+                path,
+                query,
+                self.state.asset_root,
+            )
+        )
+        imgui.text_disabled(
+            f"{len(matches)} result{'' if len(matches) == 1 else 's'}"
+        )
+        if not matches:
+            imgui.text_disabled(
+                f'No assets match "{query}"'
+            )
+            return
+        for path in matches:
+            self._draw_asset_file(
+                path,
+                label=path.relative_to(
+                    self.state.asset_root
+                ).as_posix(),
+            )
+
+    def _draw_asset_browse_navigation(self) -> None:
+        directory = self._asset_browser_directory
+        root = self.state.asset_root
+        if not directory.is_dir() or not directory.is_relative_to(root):
+            directory = root
+            self._asset_browser_directory = root
+            self._asset_browser_back.clear()
+        imgui.begin_disabled(not self._asset_browser_back)
+        if icon_button(
+            icons_fontawesome_6.ICON_FA_ARROW_LEFT,
+            "asset-browser-back",
+            "Back",
+        ):
+            self._navigate_asset_back()
+            directory = self._asset_browser_directory
+        imgui.end_disabled()
+        imgui.same_line()
+        imgui.begin_disabled(directory == root)
+        if icon_button(
+            icons_fontawesome_6.ICON_FA_ARROW_UP,
+            "asset-browser-up",
+            "Up one folder",
+        ):
+            self._navigate_asset_directory(directory.parent)
+            directory = self._asset_browser_directory
+        imgui.end_disabled()
+        imgui.same_line()
+        self._draw_asset_breadcrumbs(
+            directory,
+            imgui.get_content_region_avail().x,
+        )
+        imgui.separator()
+
+    def _draw_asset_browse_contents(self) -> None:
+        directory = self._asset_browser_directory
+        for child in self._asset_directories:
+            if child.parent == directory:
+                self._draw_asset_browse_directory(child)
+        for path in self._asset_files:
+            if path.parent == directory:
+                self._draw_asset_file(path)
+
+    def _draw_asset_breadcrumbs(
+        self,
+        directory: Path,
+        available_width: float,
+        *,
+        picker: bool = False,
+    ) -> None:
+        targets = self._asset_breadcrumb_targets(
+            directory,
+            available_width,
+        )
+        for index, (target, label) in enumerate(targets):
+            if index:
+                imgui.same_line()
+                imgui.text_disabled("/")
+                imgui.same_line()
+            if target is None:
+                imgui.text_disabled("...")
+                continue
+            icon = (
+                icons_fontawesome_6.ICON_FA_HOUSE
+                if target == self.state.asset_root
+                else icons_fontawesome_6.ICON_FA_FOLDER
+            )
+            if imgui.button(
+                f"{icon} {label}##"
+                f"{'picker' if picker else 'asset'}-breadcrumb-{target}"
+            ):
+                if picker:
+                    self._navigate_asset_picker_directory(target)
+                else:
+                    self._navigate_asset_directory(target)
+            if not picker:
+                self._accept_asset_folder_drop(target)
+                self._accept_prefab_hierarchy_drop(target)
+
+    def _asset_breadcrumb_targets(
+        self,
+        directory: Path,
+        available_width: float,
+    ) -> tuple[tuple[Path | None, str], ...]:
+        root = self.state.asset_root
+        parts = directory.relative_to(root).parts
+        targets: tuple[tuple[Path | None, str], ...] = (
+            (root, "Assets"),
+        ) + tuple(
+            (
+                root.joinpath(*parts[: index + 1]),
+                part,
+            )
+            for index, part in enumerate(parts)
+        )
+        if (
+            self._asset_breadcrumb_width(targets) <= available_width
+            or len(targets) <= 2
+        ):
+            return targets
+
+        tail = [targets[-1]]
+        for target in reversed(targets[1:-1]):
+            candidate = (
+                targets[0],
+                (None, "..."),
+                target,
+                *reversed(tail),
+            )
+            if self._asset_breadcrumb_width(candidate) > available_width:
+                break
+            tail.append(target)
+        tail.reverse()
+        return (targets[0], (None, "..."), *tail)
+
+    def _asset_breadcrumb_width(
+        self,
+        targets: tuple[tuple[Path | None, str], ...],
+    ) -> float:
+        style = imgui.get_style()
+        width = 0.0
+        for index, (target, label) in enumerate(targets):
+            if index:
+                width += (
+                    imgui.calc_text_size("/").x
+                    + style.item_spacing.x * 2
+                )
+            if target is None:
+                width += imgui.calc_text_size("...").x
+                continue
+            icon = (
+                icons_fontawesome_6.ICON_FA_HOUSE
+                if target == self.state.asset_root
+                else icons_fontawesome_6.ICON_FA_FOLDER
+            )
+            width += (
+                imgui.calc_text_size(f"{icon} {label}").x
+                + style.frame_padding.x * 2
+            )
+        return width
+
+    def _draw_asset_browse_directory(self, directory: Path) -> None:
+        clicked, double_clicked, item_minimum, item_maximum = (
+            self._draw_asset_folder_row(
+                directory,
+                directory == self._selected_asset_directory,
+                "asset-browse-dir",
+            )
+        )
+        if clicked:
+            self._selected_asset_directory = directory
+            self._selected_asset = None
+        if double_clicked:
+            self._navigate_asset_directory(directory)
+        self._draw_asset_context_menu(directory)
+        self._draw_inline_rename(
+            "asset",
+            str(directory),
+            directory.name,
+            item_minimum,
+            item_maximum,
+        )
+        self._accept_asset_folder_drop(directory)
+        self._accept_prefab_hierarchy_drop(directory)
+
+    def _draw_asset_folder_row(
+        self,
+        directory: Path,
+        selected: bool,
+        identifier: str,
+    ) -> tuple[bool, bool, imgui.ImVec2, imgui.ImVec2]:
+        clicked, _ = imgui.selectable(
+            f"{icons_fontawesome_6.ICON_FA_FOLDER}  "
+            f"{directory.name}##{identifier}-{directory}",
+            selected,
+            _flag(imgui.SelectableFlags_.allow_double_click),
+        )
+        double_clicked = self._asset_folder_double_clicked()
+        return (
+            clicked,
+            double_clicked,
+            imgui.get_item_rect_min(),
+            imgui.get_item_rect_max(),
+        )
+
+    @staticmethod
+    def _asset_folder_double_clicked() -> bool:
+        button = _flag(imgui.MouseButton_.left)
+        if not imgui.is_item_hovered() or not imgui.is_mouse_clicked(button):
+            return False
+        click_count = imgui.get_mouse_clicked_count(button)
+        return click_count >= 2 and click_count % 2 == 0
+
+    def _navigate_asset_directory(self, directory: Path) -> None:
+        directory = directory.resolve()
+        directory.relative_to(self.state.asset_root)
+        if not directory.is_dir():
+            raise ValueError("asset browser destination must be a folder")
+        if directory == self._asset_browser_directory:
+            return
+        self._asset_browser_back.append(
+            self._asset_browser_directory
+        )
+        self._asset_browser_directory = directory
+        self._selected_asset_directory = directory
+        self._selected_asset = None
+
+    def _navigate_asset_back(self) -> None:
+        while self._asset_browser_back:
+            directory = self._asset_browser_back.pop()
+            if directory.is_dir():
+                self._asset_browser_directory = directory
+                self._selected_asset_directory = directory
+                self._selected_asset = None
+                return
 
     def _draw_asset_directory(
         self,
@@ -224,7 +602,12 @@ class AssetsPanel(EditorPanel):
             if path.parent == directory:
                 self._draw_asset_file(path)
 
-    def _draw_asset_file(self, path: Path) -> None:
+    def _draw_asset_file(
+        self,
+        path: Path,
+        *,
+        label: str | None = None,
+    ) -> None:
         picker = self._asset_picker
         compatible = (
             picker is None
@@ -232,7 +615,8 @@ class AssetsPanel(EditorPanel):
         )
         imgui.begin_disabled(not compatible)
         clicked, _ = imgui.selectable(
-            f"{path.name}##asset-{path}",
+            f"{self._asset_icon(path)}  "
+            f"{label or path.name}##asset-{path}",
             path in self._selected_assets or path == self._selected_asset,
             _flag(imgui.SelectableFlags_.allow_double_click),
         )
@@ -287,12 +671,36 @@ class AssetsPanel(EditorPanel):
                 else "Incompatible asset"
             )
         self._draw_asset_context_menu(path)
-        self._accept_asset_file_root_drop()
+        self._accept_asset_file_drop()
         if path.name.endswith(PREFAB_SUFFIX):
             self._accept_prefab_hierarchy_drop(path)
 
-    def _accept_asset_file_root_drop(self) -> None:
-        self._accept_asset_folder_drop(self.state.asset_root)
+    @staticmethod
+    def _asset_icon(path: Path) -> str:
+        suffix = path.suffix.lower()
+        if suffix in _IMAGE_SUFFIXES:
+            return icons_fontawesome_6.ICON_FA_FILE_IMAGE
+        if suffix == ".py":
+            return icons_fontawesome_6.ICON_FA_FILE_CODE
+        if suffix in {".wav", ".mp3", ".ogg", ".flac"}:
+            return icons_fontawesome_6.ICON_FA_FILE_AUDIO
+        if suffix in {".ttf", ".otf", ".woff", ".woff2"}:
+            return icons_fontawesome_6.ICON_FA_FONT
+        if suffix == ".json":
+            return icons_fontawesome_6.ICON_FA_FILE_LINES
+        return icons_fontawesome_6.ICON_FA_FILE
+
+    def _accept_asset_file_drop(self) -> None:
+        self._accept_asset_folder_drop(
+            self._asset_file_drop_directory()
+        )
+
+    def _asset_file_drop_directory(self) -> Path:
+        return (
+            self._asset_browser_directory
+            if self._asset_browser_mode == "browse"
+            else self.state.asset_root
+        )
 
     def _draw_asset_context_menu(
         self,
@@ -361,18 +769,13 @@ class AssetsPanel(EditorPanel):
             imgui.separator()
         if imgui.begin_menu("Create"):
             if imgui.menu_item("Folder", "", False)[0]:
-                directory = self._create_asset_folder()
-                self._begin_rename(
-                    "asset",
-                    str(directory),
-                    directory.name,
-                )
+                self._begin_create_named_asset("folder")
             if imgui.menu_item("Python Script", "", False)[0]:
                 self._begin_create_python_script()
             if imgui.menu_item("Scene", "", False)[0]:
-                self._create_asset_scene()
+                self._begin_create_named_asset("scene")
             if imgui.menu_item("Particle Effect", "", False)[0]:
-                self._create_particle_asset()
+                self._begin_create_named_asset("particle")
             if imgui.menu_item("Data Asset Type", "", False)[0]:
                 self._begin_create_data_asset_type()
             self._draw_create_data_asset_menu()
@@ -452,6 +855,11 @@ class AssetsPanel(EditorPanel):
             next((asset for asset in reversed(self._asset_files) if asset in self._selected_assets), None)
             if additive and path not in self._selected_assets else path
         )
+
+    def _activate_scene_inspector(self) -> None:
+        self._selected_asset = None
+        self._selected_assets.clear()
+        self._asset_selection_anchor = None
 
     def _accept_prefab_hierarchy_drop(self, target: Path) -> None:
         if not imgui.begin_drag_drop_target():
@@ -574,14 +982,19 @@ class AssetsPanel(EditorPanel):
             self.state.error = str(error)
 
     def _draw_asset_preview(self) -> None:
-        selected = self._selected_asset
+        self._draw_asset_path_preview(self._selected_asset)
+
+    def _draw_asset_path_preview(
+        self,
+        selected: Path | None,
+    ) -> None:
         if selected is None:
             imgui.text_disabled("Select an asset to preview it")
             return
         try:
             relative = selected.relative_to(self.state.asset_root)
         except ValueError:
-            self._selected_asset = None
+            imgui.text_disabled("Asset is outside the project")
             return
         imgui.text_wrapped(relative.as_posix())
         imgui.separator()
@@ -678,15 +1091,27 @@ class AssetsPanel(EditorPanel):
         if not self._selected_asset_directory.is_dir():
             self._selected_asset_directory = self.state.asset_root
         if (
+            not self._asset_browser_directory.is_dir()
+            or not self._asset_browser_directory.is_relative_to(
+                self.state.asset_root
+            )
+        ):
+            self._asset_browser_directory = self.state.asset_root
+            self._asset_browser_back.clear()
+        if (
             self._selected_asset is not None
             and not self._selected_asset.exists()
         ):
             self._selected_asset = None
 
-    def _create_asset_folder(self) -> Path:
+    def _create_asset_folder(self, name: str | None = None) -> Path:
         before = self.state.begin_history_change()
-        directory = self._unique_asset_destination(
-            self._selected_asset_directory / "New Folder"
+        directory = (
+            self._unique_asset_destination(
+                self._selected_asset_directory / "New Folder"
+            )
+            if name is None
+            else self._new_asset_destination(name)
         )
         directory.mkdir()
         self._commit_created_assets(
@@ -700,11 +1125,14 @@ class AssetsPanel(EditorPanel):
         return directory
 
     def _rename_asset(self, source: Path, name: str) -> Path:
-        before = self.state.begin_history_change()
         source = source.resolve()
         source.relative_to(self.state.asset_root)
         if source == self.state.asset_root:
             raise ValueError("the asset root cannot be renamed")
+        if name == source.name:
+            self.state.status = f"Asset name unchanged: {name}"
+            return source
+        before = self.state.begin_history_change()
         destination = source.with_name(name)
         if destination.exists():
             raise ValueError(f"asset already exists: {name}")
@@ -713,6 +1141,11 @@ class AssetsPanel(EditorPanel):
         selected_asset = self._selected_asset
         selected_directory = self._selected_asset_directory
         project_before = self.project
+        module_move = self._moved_script_module(
+            project_before,
+            source,
+            destination,
+        )
         project_after = self._project_with_moved_script(
             project_before,
             source,
@@ -758,6 +1191,13 @@ class AssetsPanel(EditorPanel):
                 new_relative.as_posix(),
             )
             reference_rewrites.extend(python_result.rewrites)
+            if module_move is not None:
+                reference_rewrites.extend(
+                    rewrite_python_module_references(
+                        self.state.asset_root,
+                        *module_move,
+                    )
+                )
             if project_after is not None and project_after != project_before:
                 project_after.write()
                 self.project = project_after
@@ -857,16 +1297,31 @@ class AssetsPanel(EditorPanel):
         source: Path,
         destination: Path,
     ) -> ProjectConfig | None:
-        if project is None or source.suffix.lower() != ".py":
+        moved = AssetsPanel._moved_script_module(
+            project,
+            source,
+            destination,
+        )
+        if project is None or moved is None:
             return project
+        return project.with_renamed_module(*moved)
+
+    @staticmethod
+    def _moved_script_module(
+        project: ProjectConfig | None,
+        source: Path,
+        destination: Path,
+    ) -> tuple[str, str] | None:
+        if project is None or source.suffix.lower() != ".py":
+            return None
         try:
             old_module = project.module_for_path(source)
         except ProjectFormatError:
-            return project
+            return None
         if old_module not in project.script_modules:
-            return project
+            return None
         new_module = project.module_for_path(destination)
-        return project.with_renamed_module(old_module, new_module)
+        return old_module, new_module
 
     def _move_assets(
         self,
@@ -915,6 +1370,7 @@ class AssetsPanel(EditorPanel):
         ambiguous_python_references: list[str] = []
         project_before = self.project
         project_after = project_before
+        module_moves: list[tuple[str, str]] = []
         project_before_bytes = (
             project_before.path.read_bytes()
             if project_before is not None and project_before.path.is_file()
@@ -922,6 +1378,13 @@ class AssetsPanel(EditorPanel):
         )
         if project_after is not None:
             for source, destination, _, _ in moves:
+                moved_module = self._moved_script_module(
+                    project_after,
+                    source,
+                    destination,
+                )
+                if moved_module is not None:
+                    module_moves.append(moved_module)
                 project_after = self._project_with_moved_script(
                     project_after,
                     source,
@@ -976,6 +1439,14 @@ class AssetsPanel(EditorPanel):
                 reference_rewrites.extend(python_result.rewrites)
                 ambiguous_python_references.extend(
                     python_result.ambiguous
+                )
+            for old_module, new_module in module_moves:
+                reference_rewrites.extend(
+                    rewrite_python_module_references(
+                        root,
+                        old_module,
+                        new_module,
+                    )
                 )
             if project_after is not None and project_after != project_before:
                 project_after.write()
@@ -1110,9 +1581,9 @@ class AssetsPanel(EditorPanel):
                 "for example PlayerController"
             )
         filename_stem = re.sub(
-            r"(?<!^)(?=[A-Z])",
-            "_",
-            class_name,
+            r"([a-z0-9])([A-Z])",
+            r"\1_\2",
+            re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1_\2", class_name),
         ).lower()
         destination = self._selected_asset_directory / (
             f"{filename_stem}.py"
@@ -1131,10 +1602,14 @@ class AssetsPanel(EditorPanel):
         self._register_project_script(created)
         return created
 
-    def _create_asset_scene(self) -> Path:
+    def _create_asset_scene(self, name: str | None = None) -> Path:
         before = self.state.begin_history_change()
-        destination = self._unique_asset_destination(
-            self._selected_asset_directory / "New Scene.scene.json"
+        destination = (
+            self._unique_asset_destination(
+                self._selected_asset_directory / "New Scene.scene.json"
+            )
+            if name is None
+            else self._new_asset_destination(name, ".scene.json")
         )
         new_scene_document().write(destination)
         self._commit_created_assets(
@@ -1146,11 +1621,15 @@ class AssetsPanel(EditorPanel):
         self._refresh_assets()
         return destination
 
-    def _create_particle_asset(self) -> Path:
+    def _create_particle_asset(self, name: str | None = None) -> Path:
         before = self.state.begin_history_change()
-        destination = self._unique_asset_destination(
-            self._selected_asset_directory
-            / "New Particle Effect.particle.json"
+        destination = (
+            self._unique_asset_destination(
+                self._selected_asset_directory
+                / "New Particle Effect.particle.json"
+            )
+            if name is None
+            else self._new_asset_destination(name, ".particle.json")
         )
         ParticleEffectDefinition().write(destination)
         self._commit_created_assets(
@@ -1175,8 +1654,129 @@ class AssetsPanel(EditorPanel):
             return
         for _, asset_type in types:
             if imgui.menu_item(asset_type.name, "", False)[0]:
-                self._create_data_asset(asset_type)
+                self._begin_create_named_asset(
+                    "data_asset",
+                    asset_type=asset_type,
+                )
         imgui.end_menu()
+
+    def _begin_create_named_asset(
+        self,
+        kind: str,
+        *,
+        asset_type: DataAssetType | None = None,
+    ) -> None:
+        suffix = ""
+        if kind == "folder":
+            default_name = "New Folder"
+        elif kind == "scene":
+            default_name = "New Scene"
+            suffix = ".scene.json"
+        elif kind == "particle":
+            default_name = "New Particle Effect"
+            suffix = ".particle.json"
+        elif kind == "data_asset" and asset_type is not None:
+            default_name = f"New {asset_type.name}"
+            suffix = DATA_ASSET_SUFFIX
+        else:
+            raise ValueError(f"unknown named asset kind: {kind}")
+        candidate = self._unique_asset_destination(
+            self._selected_asset_directory / f"{default_name}{suffix}"
+        )
+        self._new_asset_kind = kind
+        self._new_asset_name = (
+            candidate.name.removesuffix(suffix)
+            if suffix
+            else candidate.name
+        )
+        self._new_asset_data_type = asset_type
+        self._new_asset_focus_pending = True
+        self.state.error = None
+        self._popup_to_open = "Create Asset"
+
+    def _draw_create_asset_modal(self) -> None:
+        opened, _ = imgui.begin_popup_modal(
+            "Create Asset",
+            None,
+            _flag(imgui.WindowFlags_.always_auto_resize),
+        )
+        if not opened:
+            return
+        kind = self._new_asset_kind
+        labels = {
+            "folder": "Folder",
+            "scene": "Scene",
+            "particle": "Particle Effect",
+            "data_asset": (
+                self._new_asset_data_type.name
+                if self._new_asset_data_type is not None
+                else "Data Asset"
+            ),
+        }
+        imgui.text(f"{labels.get(kind, 'Asset')} name")
+        if self._new_asset_focus_pending:
+            imgui.set_keyboard_focus_here()
+            self._new_asset_focus_pending = False
+        submitted, self._new_asset_name = imgui.input_text(
+            "##new-asset-name",
+            self._new_asset_name,
+            _flag(imgui.InputTextFlags_.enter_returns_true),
+        )
+        if imgui.button("Create") or submitted:
+            try:
+                self._create_named_asset()
+            except (DataAssetFormatError, OSError, ValueError) as error:
+                self.state.error = str(error)
+                self._new_asset_focus_pending = True
+            else:
+                self.state.error = None
+                self._new_asset_kind = None
+                self._new_asset_data_type = None
+                imgui.close_current_popup()
+        imgui.same_line()
+        if imgui.button("Cancel"):
+            self._new_asset_kind = None
+            self._new_asset_data_type = None
+            imgui.close_current_popup()
+        if self.state.error:
+            imgui.text_wrapped(self.state.error)
+        imgui.end_popup()
+
+    def _create_named_asset(self) -> Path:
+        kind = self._new_asset_kind
+        if kind == "folder":
+            return self._create_asset_folder(self._new_asset_name)
+        if kind == "scene":
+            return self._create_asset_scene(self._new_asset_name)
+        if kind == "particle":
+            return self._create_particle_asset(self._new_asset_name)
+        if kind == "data_asset" and self._new_asset_data_type is not None:
+            return self._create_data_asset(
+                self._new_asset_data_type,
+                self._new_asset_name,
+            )
+        raise ValueError("no asset creation is pending")
+
+    def _new_asset_destination(
+        self,
+        name: str,
+        suffix: str = "",
+    ) -> Path:
+        normalized = name.strip()
+        if (
+            not normalized
+            or normalized in {".", ".."}
+            or Path(normalized).name != normalized
+        ):
+            raise ValueError("name must be a single non-empty name")
+        destination = self._selected_asset_directory / (
+            normalized
+            if suffix and normalized.endswith(suffix)
+            else f"{normalized}{suffix}"
+        )
+        if destination.exists():
+            raise ValueError(f"asset already exists: {destination.name}")
+        return destination
 
     def _begin_create_data_asset_type(self) -> None:
         used_identifiers = {
@@ -1212,13 +1812,6 @@ class AssetsPanel(EditorPanel):
             self._new_data_asset_type_name,
             _flag(imgui.InputTextFlags_.enter_returns_true),
         )
-        try:
-            inferred = DataAssetType.create(
-                self._new_data_asset_type_name
-            ).type_id
-        except DataAssetFormatError:
-            inferred = "Enter a non-empty name"
-        imgui.text_disabled(f"Identifier: {inferred}")
         if imgui.button("Create") or submitted:
             try:
                 self._create_data_asset_type(
@@ -1269,12 +1862,21 @@ class AssetsPanel(EditorPanel):
         self._refresh_assets()
         return destination
 
-    def _create_data_asset(self, asset_type: DataAssetType) -> Path:
+    def _create_data_asset(
+        self,
+        asset_type: DataAssetType,
+        name: str | None = None,
+    ) -> Path:
         before = self.state.begin_history_change()
         safe_name = re.sub(r"[^A-Za-z0-9_-]+", " ", asset_type.name)
-        destination = self._unique_asset_destination(
-            self._selected_asset_directory
-            / f"New {safe_name.strip() or 'Data Asset'}{DATA_ASSET_SUFFIX}"
+        destination = (
+            self._unique_asset_destination(
+                self._selected_asset_directory
+                / f"New {safe_name.strip() or 'Data Asset'}"
+                f"{DATA_ASSET_SUFFIX}"
+            )
+            if name is None
+            else self._new_asset_destination(name, DATA_ASSET_SUFFIX)
         )
         DataAsset.create(asset_type).write(destination)
         self._commit_created_assets(
@@ -1530,6 +2132,15 @@ class AssetsPanel(EditorPanel):
                 return False
         if kind == "image":
             return path.suffix.lower() in _IMAGE_SUFFIXES
+        if kind == "animation":
+            return path.suffix.lower() == ".gif"
+        if kind == "sound":
+            return path.suffix.lower() in {
+                ".wav",
+                ".mp3",
+                ".ogg",
+                ".flac",
+            }
         if kind == "particle":
             return path.name.lower().endswith(".particle.json")
         if kind == "font":
@@ -1544,7 +2155,7 @@ class AssetsPanel(EditorPanel):
         *,
         kind: str,
     ) -> None:
-        target = _AssetPickerTarget(field_id, kind, kind)
+        target = _AssetPickerTarget(field_id, label, kind, current)
         active = (
             self._asset_picker is not None
             and self._asset_picker.field_id == field_id
@@ -1635,16 +2246,232 @@ class AssetsPanel(EditorPanel):
             and self._asset_picker.field_id == target.field_id
         )
         self._asset_picker_keep_alive = True
-        self._asset_picker = None if active else target
+        if active:
+            self._asset_picker = None
+            self._asset_picker_candidate = None
+            return
+        self._asset_picker = target
+        candidate = (
+            (self.state.asset_root / target.current).resolve()
+            if target.current
+            else None
+        )
         if (
-            not active
-            and self._selected_asset is not None
-            and not self._asset_matches_kind(
-                self._selected_asset,
-                target.kind,
-            )
+            candidate is None
+            or not candidate.is_file()
+            or not self._asset_matches_kind(candidate, target.kind)
         ):
-            self._selected_asset = None
+            candidate = None
+        self._asset_picker_candidate = candidate
+        self._asset_picker_directory = (
+            candidate.parent
+            if candidate is not None
+            else self._asset_browser_directory
+            if self._asset_browser_directory.is_dir()
+            else self.state.asset_root
+        )
+        self._asset_picker_back.clear()
+        self._asset_picker_search = ""
+        self._popup_to_open = "Select Asset"
+
+    def _draw_asset_picker_modal(self) -> None:
+        imgui.set_next_window_size(
+            imgui.ImVec2(720, 520),
+            _flag(imgui.Cond_.appearing),
+        )
+        opened, _ = imgui.begin_popup_modal(
+            "Select Asset",
+            None,
+        )
+        if not opened:
+            return
+        target = self._asset_picker
+        if target is None:
+            imgui.close_current_popup()
+            imgui.end_popup()
+            return
+        self._asset_picker_keep_alive = True
+        imgui.text(f"Select {target.label}")
+        self._asset_picker_search = self._draw_asset_search_box(
+            self._asset_picker_search,
+            "asset-picker-search",
+            imgui.get_content_region_avail().x,
+        )
+        directory = self._asset_picker_directory
+        root = self.state.asset_root
+        if not directory.is_dir() or not directory.is_relative_to(root):
+            directory = root
+            self._asset_picker_directory = root
+            self._asset_picker_back.clear()
+        imgui.begin_disabled(not self._asset_picker_back)
+        if icon_button(
+            icons_fontawesome_6.ICON_FA_ARROW_LEFT,
+            "asset-picker-back",
+            "Back",
+        ):
+            self._navigate_asset_picker_back()
+            directory = self._asset_picker_directory
+        imgui.end_disabled()
+        imgui.same_line()
+        imgui.begin_disabled(directory == root)
+        if icon_button(
+            icons_fontawesome_6.ICON_FA_ARROW_UP,
+            "asset-picker-up",
+            "Up one folder",
+        ):
+            self._navigate_asset_picker_directory(directory.parent)
+            directory = self._asset_picker_directory
+        imgui.end_disabled()
+        imgui.same_line()
+        self._draw_asset_breadcrumbs(
+            directory,
+            imgui.get_content_region_avail().x,
+            picker=True,
+        )
+        imgui.separator()
+
+        available = imgui.get_content_region_avail()
+        footer_height = imgui.get_frame_height_with_spacing()
+        content_height = max(80.0, available.y - footer_height)
+        preview_width = min(
+            260.0,
+            max(180.0, available.x * 0.38),
+        )
+        browser_width = max(
+            160.0,
+            available.x
+            - preview_width
+            - imgui.get_style().item_spacing.x,
+        )
+        confirm = False
+        if imgui.begin_child(
+            "##asset-picker-browser",
+            imgui.ImVec2(browser_width, content_height),
+        ):
+            confirm = self._draw_asset_picker_contents(target)
+        imgui.end_child()
+        imgui.same_line()
+        if imgui.begin_child(
+            "##asset-picker-preview",
+            imgui.ImVec2(0, content_height),
+            _flag(imgui.ChildFlags_.borders),
+        ):
+            self._draw_asset_path_preview(
+                self._asset_picker_candidate
+            )
+        imgui.end_child()
+
+        candidate = self._asset_picker_candidate
+        imgui.begin_disabled(candidate is None)
+        if imgui.button("Select") or confirm:
+            assert candidate is not None
+            try:
+                self._assign_asset_picker(candidate)
+            except (ValueError, SceneFormatError) as error:
+                self.state.error = str(error)
+            else:
+                self.state.error = None
+                imgui.close_current_popup()
+        imgui.end_disabled()
+        imgui.same_line()
+        if imgui.button("Cancel"):
+            self._asset_picker = None
+            self._asset_picker_candidate = None
+            imgui.close_current_popup()
+        if self.state.error:
+            imgui.text_wrapped(self.state.error)
+        imgui.end_popup()
+
+    def _draw_asset_picker_contents(
+        self,
+        target: _AssetPickerTarget,
+    ) -> bool:
+        query = self._asset_picker_search.strip()
+        directory = self._asset_picker_directory
+        if not query:
+            for child in self._asset_directories:
+                if child.parent != directory:
+                    continue
+                _, double_clicked, _, _ = (
+                    self._draw_asset_folder_row(
+                        child,
+                        False,
+                        "asset-picker-dir",
+                    )
+                )
+                if double_clicked:
+                    self._navigate_asset_picker_directory(child)
+            files = tuple(
+                path
+                for path in self._asset_files
+                if path.parent == directory
+            )
+        else:
+            files = tuple(
+                path
+                for path in self._asset_files
+                if self._asset_matches_search(
+                    path,
+                    query,
+                    self.state.asset_root,
+                )
+            )
+            imgui.text_disabled(
+                f"{len(files)} result"
+                f"{'' if len(files) == 1 else 's'}"
+            )
+        confirm = False
+        compatible_count = 0
+        for path in files:
+            if not self._asset_matches_kind(path, target.kind):
+                continue
+            compatible_count += 1
+            label = (
+                path.relative_to(
+                    self.state.asset_root
+                ).as_posix()
+                if query
+                else path.name
+            )
+            clicked, _ = imgui.selectable(
+                f"{self._asset_icon(path)}  {label}"
+                f"##asset-picker-file-{path}",
+                path == self._asset_picker_candidate,
+                _flag(imgui.SelectableFlags_.allow_double_click),
+            )
+            double_clicked = self._asset_folder_double_clicked()
+            if clicked:
+                self._asset_picker_candidate = path
+            if double_clicked:
+                self._asset_picker_candidate = path
+                confirm = True
+        if compatible_count == 0:
+            imgui.text_disabled("No compatible assets")
+        return confirm
+
+    def _navigate_asset_picker_directory(
+        self,
+        directory: Path,
+    ) -> None:
+        directory = directory.resolve()
+        directory.relative_to(self.state.asset_root)
+        if not directory.is_dir():
+            raise ValueError("asset picker destination must be a folder")
+        if directory == self._asset_picker_directory:
+            return
+        self._asset_picker_back.append(
+            self._asset_picker_directory
+        )
+        self._asset_picker_directory = directory
+        self._asset_picker_search = ""
+
+    def _navigate_asset_picker_back(self) -> None:
+        while self._asset_picker_back:
+            directory = self._asset_picker_back.pop()
+            if directory.is_dir():
+                self._asset_picker_directory = directory
+                self._asset_picker_search = ""
+                return
 
     @staticmethod
     def _abbreviate_asset_path(path: str, limit: int = 42) -> str:
@@ -1656,6 +2483,7 @@ class AssetsPanel(EditorPanel):
             return
         self._assign_asset(target, path)
         self._asset_picker = None
+        self._asset_picker_candidate = None
 
     def _assign_asset(
         self,
@@ -1726,7 +2554,6 @@ class AssetsPanel(EditorPanel):
             self.preview.reload()
         else:
             raise ValueError("unknown asset field")
-        self._selected_asset = path
         self.state.error = None
         self.state.status = f"Selected asset {relative}"
 

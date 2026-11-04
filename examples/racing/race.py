@@ -5,15 +5,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from math import atan2, ceil, cos, degrees, hypot, radians, sin
 from pathlib import Path
-from typing import TypeVar
-
 from g import (
     Area,
     Button,
     CameraFollow,
     Collider,
     Component,
-    Container,
     GameObject,
     GUIManager,
     Key,
@@ -24,10 +21,8 @@ from g import (
     SpriteRenderer,
     Spline,
     TextInput,
-    UIView,
-    Widget,
+    fields,
     instantiate_prefab,
-    network_field,
     scene_component,
 )
 
@@ -37,7 +32,6 @@ else:
     from car import Car, CarController, CarEffects
 
 
-WidgetType = TypeVar("WidgetType", bound=Widget)
 ROOT = Path(__file__).resolve().parent
 CAR_PREFAB = ROOT / "car.prefab.json"
 TOTAL_LAPS = 5
@@ -69,53 +63,23 @@ class RaceMenu(Script):
         if not isinstance(gui, GUIManager):
             return
         view = gui.get("Main Menu")
-        self.endpoint = self._require_widget(
-            view,
+        self.endpoint = view.require_widget_by_name(
             "Server Address",
             TextInput,
         )
         self.endpoint.text = configuration.endpoint.removeprefix("ws://")
-        self._require_widget(
-            view,
+        view.require_widget_by_name(
             "Bots Mode",
             Button,
         ).on_click = self._start_bots
-        self._require_widget(
-            view,
+        view.require_widget_by_name(
             "Time Trial Mode",
             Button,
         ).on_click = self._start_time_trial
-        self._require_widget(
-            view,
+        view.require_widget_by_name(
             "Multiplayer Mode",
             Button,
         ).on_click = self._start_multiplayer
-
-    @staticmethod
-    def _require_widget(
-        view: UIView,
-        name: str,
-        expected_type: type[WidgetType],
-    ) -> WidgetType:
-        def descendants(widget: Widget):
-            yield widget
-            if isinstance(widget, Container):
-                for child in widget.children:
-                    yield from descendants(child)
-
-        widget = next(
-            (
-                candidate
-                for candidate in descendants(view.root)
-                if candidate.name == name
-            ),
-            None,
-        )
-        if not isinstance(widget, expected_type):
-            raise LookupError(
-                f"{view.name} requires {expected_type.__name__} {name!r}"
-            )
-        return widget
 
     def _start_bots(self) -> None:
         self._start("bots")
@@ -159,13 +123,11 @@ class RacePauseMenu(Script):
             return
         self._gui = gui
         view = gui.get("Pause Menu")
-        RaceMenu._require_widget(
-            view,
+        view.require_widget_by_name(
             "Resume Race",
             Button,
         ).on_click = self._resume
-        RaceMenu._require_widget(
-            view,
+        view.require_widget_by_name(
             "Return to Main Menu",
             Button,
         ).on_click = self._return_to_menu
@@ -201,10 +163,10 @@ class RacePauseMenu(Script):
 
 
 class RaceParticipant(Component):
-    laps_completed: int = network_field(0)
-    finished: bool = network_field(False)
-    finish_position: int = network_field(0)
-    best_lap: float = network_field(0.0)
+    laps_completed: int = fields.networked(0)
+    finished: bool = fields.networked(False)
+    finish_position: int = fields.networked(0)
+    best_lap: float = fields.networked(0.0)
 
     def __init__(self, slot: int, *, enabled: bool = True) -> None:
         super().__init__(enabled=enabled)
@@ -485,9 +447,9 @@ class FinishLine(Script):
 
 @scene_component("race.RaceDirector", display_name="Race Director")
 class RaceDirector(Script):
-    lobby_remaining: float = network_field(LOBBY_SECONDS)
-    countdown_remaining: float = network_field(COUNTDOWN_SECONDS)
-    race_started: bool = network_field(False)
+    lobby_remaining: float = fields.networked(LOBBY_SECONDS)
+    countdown_remaining: float = fields.networked(COUNTDOWN_SECONDS)
+    race_started: bool = fields.networked(False)
 
     def __init__(self, *, enabled: bool = True) -> None:
         super().__init__(enabled=enabled)

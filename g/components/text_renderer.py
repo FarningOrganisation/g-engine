@@ -7,7 +7,7 @@ import pyglet
 from .renderer import Renderer
 from .renderer_utils import _bounds_from_points
 from ..resources import Color, Font
-from ..inspector import inspector_field
+from .. import fields
 from ..runtime import NullDrawable, presentation_enabled
 
 class TextRenderer(Renderer):
@@ -22,12 +22,12 @@ class TextRenderer(Renderer):
         alignment: Horizontal alignment around the owner's position.
     """
     __inspector_fields__ = {
-        "text": inspector_field("Text", tooltip="Text displayed by this renderer."),
-        "font": inspector_field(None, widget="font", tooltip="Project font asset, or null for the default font."),
-        "font_size": inspector_field(24.0, minimum=0.001, tooltip="Font size in points."),
-        "color": inspector_field([255, 255, 255, 255], widget="color", tooltip="Text color."),
-        "opacity": inspector_field(255, minimum=0, maximum=255, tooltip="Opacity from transparent (0) to opaque (255)."),
-        "alignment": inspector_field(
+        "text": fields.value("Text", tooltip="Text displayed by this renderer."),
+        "font": fields.value(None, widget="font", tooltip="Project font asset, or null for the default font."),
+        "font_size": fields.value(24.0, minimum=0.001, tooltip="Font size in points."),
+        "color": fields.value([255, 255, 255, 255], widget="color", tooltip="Text color."),
+        "opacity": fields.value(255, minimum=0, maximum=255, tooltip="Opacity from transparent (0) to opaque (255)."),
+        "alignment": fields.value(
             "center",
             choices=("left", "center", "right"),
             tooltip="Horizontal alignment around the object's position.",

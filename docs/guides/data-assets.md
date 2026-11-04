@@ -18,10 +18,9 @@ an inventory-specific `ItemStack` tracks its current quantity.
 ## Authoring Data Assets
 
 In the Assets panel, use **Create > Data Asset Type** and enter a name. The
-dialog previews the inferred identifier: `Item Effect`, for example, becomes
-`game.ItemEffect`. Identifiers must be unique across the project. The
-identifier is the stable machine key used by typed references; the name is its
-editable display label. Supported field kinds are:
+editor automatically generates a unique stable identifier used internally by
+typed references. The name remains the editable display label. Supported field
+kinds are:
 
 - Boolean, integer, float, and string
 - File asset references, optionally filtered to images, fonts, or particles
@@ -35,10 +34,12 @@ After defining the type, use **Create > Data Asset > _Type Name_**. Select the
 created asset to edit its generated fields in the Inspector. List controls add,
 remove, and reorder entries. Nested list entries are expanded recursively.
 
-Typed reference pickers only enable Data Assets of the required type. Renaming
-or moving a referenced file or Data Asset from the Assets panel updates
-references in scenes and standalone Data Asset files; undo and redo restore
-those references with the asset operation.
+Typed reference pickers only show compatible files or Data Assets of the
+required type. Their browser keeps the Data Asset selected in the Inspector
+while a separate candidate is previewed and confirmed. Renaming or moving a
+referenced file or Data Asset from the Assets panel updates references in
+scenes and standalone Data Asset files; undo and redo restore those references
+with the asset operation.
 
 ## Loading Data Assets
 
@@ -49,7 +50,8 @@ from g import DataAssetLibrary, DataAssetRef
 
 data_assets = DataAssetLibrary("assets")
 health_potion = data_assets.load(
-    DataAssetRef("items/health-potion.asset.json")
+    DataAssetRef("items/health-potion.asset.json"),
+    expected_type="game.Item",
 )
 
 name = health_potion.values["name"]
@@ -60,6 +62,25 @@ icon_path = health_potion.values["icon"]
 the asset was saved, and validates file and typed Data Asset references.
 Invalid, missing, or incorrectly typed references raise
 `DataAssetFormatError`.
+
+Scripts can expose a reference constrained to one Data Asset Type. Select the
+Data Asset Type in the Assets panel and copy its identifier from the Inspector:
+
+```python
+from g import fields
+
+item = fields.data_asset(
+    "game.Item",
+    default="items/health-potion.asset.json",
+)
+```
+
+The script Inspector only offers Data Assets with that identifier. Non-empty
+references are loaded and type-checked during scene restoration, before
+`on_ready`. The authored path remains serialized so moving the asset updates
+the field automatically. Empty fields resolve to `None`; use `required=True`
+to reject an empty reference and infer the field as `DataAsset` instead of
+`DataAsset | None`.
 
 File references are represented by `AssetPath`; Data Asset references are
 represented by `DataAssetRef`. Both remain strings for convenient use with

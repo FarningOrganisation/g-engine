@@ -6,11 +6,11 @@ replicated transforms/physics, custom runtime fields, owner input, and
 disconnect cleanup.
 
 ```python
-from g import NetworkedGameObject, Script, network_field
+from g import NetworkedGameObject, Script, fields
 
 
 class RaceProgress(Script):
-    lap: int = network_field(1)
+    lap: int = fields.networked(1)
 
 
 # Assume player exists.

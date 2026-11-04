@@ -23,6 +23,7 @@ class AssetPickerTarget:
     field_id: str
     label: str
     kind: str
+    current: str = ""
 
 
 @dataclass(frozen=True)

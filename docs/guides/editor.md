@@ -143,26 +143,47 @@ Assets displays the configured project root directly. Hidden files,
 
 The panel supports:
 
-- Creating folders, scenes, Python scripts, Data Asset Types, and Data Assets
+- Creating named folders, scenes, particle effects, Python scripts, Data Asset
+  Types, and Data Assets through focused naming dialogs
 - Rename, copy, paste, duplicate, delete, reveal, and refresh
+- Switching between a hierarchy-oriented Tree and a Finder-style Browse mode;
+  the selected mode is remembered in editor preferences
+- Using type-specific file and folder icons plus icon toolbar controls with
+  descriptive hover tooltips
+- Navigating Browse mode with Back, Up, and clickable breadcrumb folders
+- Searching project-relative paths with case-insensitive text or glob patterns
+  such as `*.png`, `hero*.png`, and `sprites/*.png`; `Cmd/Ctrl+F` focuses the
+  search and `Escape` clears it
 - Moving one or more selected files into folders by drag and drop
-- Moving files back to the project root by dropping them onto any asset file
-  row
+- Moving files back to the project root from Tree mode by dropping them onto
+  any asset file row
 - Dragging files and folders from the operating system
 - Image previews and dimensions
 - Opening scenes and scripts
 
 Resource fields use an asset picker rather than arbitrary external paths.
 Referenced resources therefore remain portable below the project asset root.
-Missing resources are shown explicitly and can be cleared or replaced.
+The picker opens a focused browser that shares the main Assets UI for search,
+responsive breadcrumbs, folder navigation, icons, and previews while keeping
+the inspected object or asset selected. Single-click previews a candidate;
+**Select** or double-click confirms it, and **Cancel** or `Escape` leaves the
+field unchanged. Missing resources are shown explicitly and can be cleared or
+replaced.
+
+Search results are shown as a flat list with project-relative paths, making
+duplicate filenames distinguishable. In Tree mode, dropping onto a normal
+file row or empty space moves assets to the project root. In Browse mode,
+those targets move assets into the currently viewed folder; breadcrumb
+segments remain direct drop targets for their respective folders.
 
 Asset operations participate in undo and redo. Deleting a referenced asset
 requires confirmation and lists known references before proceeding.
 Renaming or moving an asset updates references in open scenes, JSON assets,
 and exact string literals passed to resource loading methods in Python
 scripts. Registered project-script module names follow moved or renamed
-Python files. Matching Python strings outside recognized resource calls are
-left unchanged and reported for manual review.
+Python files, old module registrations are unloaded, and dependent absolute
+imports are updated. Matching Python strings outside recognized resource
+calls are left unchanged and reported for manual review.
 
 Data Asset Types define reusable schemas, including nested lists and typed
 references to other Data Assets. See [Data Assets](data-assets.md) for the

@@ -14,7 +14,7 @@ from g import (
     PostProcess, RepeatingImageRenderer, SceneSerializer, TextureFilter, Vec2,
     create_background,
 )
-from g.inspector import inspector_fields
+from g.fields import inspector_fields
 from g.resources import source_of
 from g_editor.state import EditorState, layer_objects
 

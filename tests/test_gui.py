@@ -827,6 +827,38 @@ class GUIViewTests(unittest.TestCase):
         self.assertIs(self.gui.current, self.menu)
         self.assertFalse(self.gui.pauses_scene)
 
+    def test_require_widget_by_name_checks_name_and_type(self) -> None:
+        label = Label("Sword")
+        label.name = "Item Name"
+        view = self.gui.register("items", UIView(label))
+
+        self.assertIs(
+            view.require_widget_by_name("Item Name", Label),
+            label,
+        )
+        self.assertIs(
+            view.get_widget_by_name("Item Name", Label),
+            label,
+        )
+        self.assertIs(
+            view.require_widget_by_id(label.id, Label),
+            label,
+        )
+        self.assertIs(
+            view.get_widget_by_id(label.id, Label),
+            label,
+        )
+        with self.assertRaisesRegex(
+            LookupError,
+            "items requires named Button 'Item Name'",
+        ):
+            view.require_widget_by_name("Item Name", Button)
+        with self.assertRaisesRegex(
+            LookupError,
+            "items requires named Label 'Missing'",
+        ):
+            view.require_widget_by_name("Missing", Label)
+
     def test_escape_does_not_navigate_gui_views(self) -> None:
         self.gui.replace("menu")
 

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from ..inspector import inspector_field
+from .. import fields
 from .base import Component
 
 if TYPE_CHECKING:
@@ -21,28 +21,28 @@ class NetworkedGameObject(Component):
         network_id: Runtime network identity, if registered.
         owner_id: Network identity of the owning client, if assigned.
     """
-    synchronization: str = inspector_field(
+    synchronization: str = fields.value(
         "automatic",
         choices=("automatic", "transform_only", "custom"),
         tooltip="Choose how this object's network-safe state is synchronized.",
     )
-    sync_scale: bool = inspector_field(
+    sync_scale: bool = fields.value(
         False,
         tooltip="Include scale in runtime snapshots.",
     )
-    remote_smoothing: str = inspector_field(
+    remote_smoothing: str = fields.value(
         "interpolate",
         choices=("interpolate", "snap"),
         tooltip="How remote authoritative transforms are presented.",
     )
-    owner_client_number: int = inspector_field(
+    owner_client_number: int = fields.value(
         0,
         minimum=0,
         tooltip="Development player slot; zero is server-owned.",
         group="Ownership",
         group_expanded=False,
     )
-    owner_disconnect: str = inspector_field(
+    owner_disconnect: str = fields.value(
         "keep",
         choices=("keep", "despawn"),
         tooltip="What the server does when this object's owner disconnects.",
@@ -130,15 +130,15 @@ class NetworkClient(Component):
         auto_connect: Connect automatically in a client build when ready.
         connection_timeout: Maximum opening and handshake time in seconds.
     """
-    endpoint: str = inspector_field(
+    endpoint: str = fields.value(
         "ws://127.0.0.1:7777",
         tooltip="WebSocket server address.",
     )
-    auto_connect: bool = inspector_field(
+    auto_connect: bool = fields.value(
         True,
         tooltip="Connect when this component becomes ready in a client build.",
     )
-    connection_timeout: float = inspector_field(
+    connection_timeout: float = fields.value(
         10.0,
         minimum=0.1,
         tooltip="Seconds allowed for opening and handshaking.",

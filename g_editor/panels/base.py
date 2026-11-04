@@ -8,12 +8,14 @@ from g.persistence import JsonValue
 from imgui_bundle import imgui
 
 from ..panel_support import AssetPickerTarget, RenameTarget, TileCollisionDrag
+from ..preferences import EditorPreferences
 from ..state import EditorState
 from g.project import ProjectConfig
 from g import Collider
 
 if TYPE_CHECKING:
     from ..application import EnginePreview, SceneRenderTarget, _ColliderDrag
+    from g.data_assets import DataAssetType
 
 
 class EditorPanel:
@@ -33,6 +35,13 @@ class EditorPanel:
     _asset_field_targets: dict[str, AssetPickerTarget]
     _pending_asset_values: dict[str, str]
     _asset_files: tuple[Path, ...]
+    _asset_browser_mode: str
+    _asset_browser_directory: Path
+    _asset_browser_back: list[Path]
+    _asset_search: str
+    _asset_search_focus_pending: bool
+    _preferences: EditorPreferences
+    _preferences_path: Path | None
     _asset_scan: tuple[tuple[Path, ...], tuple[Path, ...]] | None
     _pending_asset_delete: tuple[Path, tuple[str, ...]] | None
     _asset_item_rects: dict[
@@ -45,6 +54,10 @@ class EditorPanel:
     _asset_trash_root: Path
     _asset_picker: AssetPickerTarget | None
     _asset_picker_keep_alive: bool
+    _asset_picker_directory: Path
+    _asset_picker_back: list[Path]
+    _asset_picker_search: str
+    _asset_picker_candidate: Path | None
     _assets_rect: tuple[float, float, float, float]
     _atlas_textures: dict[Path, tuple[int, pyglet.image.Texture]]
     _hierarchy_drag_identifier: str | None
@@ -62,6 +75,10 @@ class EditorPanel:
     _popup_to_open: str | None
     _new_data_asset_type_name: str
     _new_data_asset_type_focus_pending: bool
+    _new_asset_kind: str | None
+    _new_asset_name: str
+    _new_asset_focus_pending: bool
+    _new_asset_data_type: DataAssetType | None
     _new_script_name: str
     _new_script_focus_pending: bool
 
@@ -168,6 +185,9 @@ class EditorPanel:
         raise NotImplementedError
 
     def _start_selected_rename(self) -> bool:
+        raise NotImplementedError
+
+    def _activate_scene_inspector(self) -> None:
         raise NotImplementedError
 
     def _apply_selected_prefab(self) -> None:

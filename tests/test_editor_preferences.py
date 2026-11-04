@@ -52,14 +52,18 @@ def _contrast_ratio(
 
 
 class EditorPreferencesTests(unittest.TestCase):
-    def test_preferences_round_trip_theme(self) -> None:
+    def test_preferences_round_trip_theme_and_asset_browser(self) -> None:
         with TemporaryDirectory() as directory:
             path = Path(directory) / "settings.json"
-            EditorPreferences(theme="light").save(path)
+            EditorPreferences(
+                theme="light",
+                asset_browser_mode="tree",
+            ).save(path)
 
             loaded = EditorPreferences.load(path)
 
         self.assertEqual(loaded.theme, "light")
+        self.assertEqual(loaded.asset_browser_mode, "tree")
 
     def test_missing_preferences_use_system_theme(self) -> None:
         with TemporaryDirectory() as directory:
@@ -68,6 +72,7 @@ class EditorPreferencesTests(unittest.TestCase):
             )
 
         self.assertEqual(loaded.theme, "system")
+        self.assertEqual(loaded.asset_browser_mode, "browse")
 
     def test_invalid_preferences_are_reported_before_using_defaults(
         self,

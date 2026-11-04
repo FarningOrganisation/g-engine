@@ -8,7 +8,7 @@ import pyglet
 
 from .renderer import Renderer
 from .renderer_utils import _bounds_from_points, _transform_point
-from ..inspector import inspector_field
+from .. import fields
 from ..runtime import NullDrawable, presentation_enabled
 
 if TYPE_CHECKING:
@@ -24,7 +24,7 @@ class TileRenderer(Renderer):
     """
 
     __inspector_fields__ = {
-        "opacity": inspector_field(
+        "opacity": fields.value(
             255, minimum=0, maximum=255,
             tooltip="Opacity applied to all tiles, combined with their source-layer opacity.",
         ),

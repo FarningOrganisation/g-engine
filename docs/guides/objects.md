@@ -25,6 +25,52 @@ Use `get_component` for optional lookup and `require_component` when absence
 should be an error. Ordinary hierarchy and transforms belong to `Node`;
 gameplay-specific data belongs to `GameObject`.
 
+## Finding objects at a grid position
+
+For collider-free grid games, filter scene descendants by world position:
+
+```python
+objects_at_destination = [
+    obj
+    for obj in scene.get_children(recursive=True)
+    if obj.enabled_in_hierarchy and obj.world_position == destination
+]
+```
+
+Exact equality is appropriate for snapped grid coordinates. For freely moving
+objects, use a distance tolerance or `scene.physics.overlap_point((x, y))`.
+The physics query tests collider shapes, not object origins, and can also
+return tile layers.
+
+The labyrinth example uses this lookup in `Player.try_move()`: moving toward
+a living `Enemy` with a sword equipped deals damage without entering its cell.
+Without a sword, the enemy blocks movement; no damage is dealt and no turn is
+consumed. Both successful movement and attacking consume a turn.
+Defeated enemies are deleted before the enemy
+response, freeing their cells on later turns. `Enemy` provides health, damage,
+and greedy movement; custom types can inherit it and override `take_turn()`.
+`get_component(Enemy)` also matches subclasses.
+
+## World-space health bars
+
+A health bar above a character does not require a UI view. Attach a child
+`GameObject` with a dark `RectRenderer`, and a nested child with a colored
+`RectRenderer` for the fill. Keep `screen_space=False` (the default) so the
+bar follows the character and camera. Give the background a higher `z_index`
+than the character and the fill a higher `z_index` than the background.
+
+The labyrinth `Enemy` creates a 24-by-4 bar at local position `(0, 22)`.
+When health changes, it resizes and repositions the centered fill to keep its
+left edge fixed:
+
+```python
+width = 24.0 * health / max_health
+fill_renderer.width = width
+fill_object.position = Vec2((width - 24.0) / 2, 0)
+```
+
+The bar inherits its owner's transform and is deleted with the enemy.
+
 ## Rendering and camera culling
 
 World-space renderers are conservatively culled against the active camera.
@@ -217,19 +263,20 @@ degree-based rotation directly to either method; use `from_rotation()` instead.
 ## Reusable behavior
 
 ```python
-from g import AssetPath, Script, inspector_field, scene_component
+from g import GameObject, Image, Script, Sound, fields, scene_component
 
 
 @scene_component("game.Patrol")
 class Patrol(Script):
-    speed: float = inspector_field(
+    speed: float = fields.value(
         120.0,
         minimum=0,
         tooltip="Horizontal movement speed in pixels per second.",
     )
-    alert_sound: AssetPath = inspector_field(
-        AssetPath("audio/alert.wav"),
-        widget="asset",
+    target: GameObject | None = fields.game_object()
+    portrait: Image | None = fields.image("images/guard.png")
+    alert_sound: Sound | None = fields.sound(
+        "audio/alert.wav",
         tooltip="Sound played when the patrol spots the player.",
     )
 
@@ -241,10 +288,25 @@ Attach an instance with `obj.add_component(Patrol())`.
 Public annotated fields are authored/serialized fields. Names beginning with
 `_` are runtime details unless explicitly registered. Inspector bounds guide
 editor edits; they do not enforce every Python assignment.
-Use `AssetPath` for project-relative asset references. The Inspector displays
-an asset picker for `AssetPath` defaults; `widget="asset"` can also make a
-plain string field use the picker. The same asset widget is available to game
-object scripts, UI scripts, and UI element scripts.
+Scene references are optional by default so they can start empty in the
+Inspector. Use `fields.game_object(required=True)` when an object must be
+assigned, or `fields.script(Patrol)` to show only objects carrying that
+registered script type.
+
+Typed resource helpers are `fields.image()`, `fields.animation()`,
+`fields.sound()`, `fields.font()`, and `fields.particle()`. Their Inspector
+pickers only show compatible files. Non-empty references are loaded through
+the game's resource cache during scene restoration, before component
+`on_ready`; accessing them during gameplay does not trigger synchronous file
+I/O. Empty optional fields resolve to `None`. Add `required=True` when an empty
+reference should prevent the scene from loading.
+
+All reference helpers support the same required-field behavior:
+`data_asset`, `game_object`, `script`, `image`, `animation`, `sound`, `font`,
+and `particle`. Required fields are inferred as non-optional, marked in the
+Inspector, and validated before Play. `value` and `networked` hold ordinary
+values rather than assignable references, so required-field validation does
+not apply to them.
 
 Use lifecycle hooks such as `on_ready` for scene-dependent setup,
 `on_scene_detach` when a reusable object leaves a scene, and `on_detach` when

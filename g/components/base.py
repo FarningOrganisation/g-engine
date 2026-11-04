@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, TypeVar
-from ..inspector import inspector_field
+from .. import fields
 
 if TYPE_CHECKING:
     from ..behaviours import AnimationBuilder
@@ -33,7 +33,7 @@ class Component:
             raise ValueError(f"{type(self).__name__} must implement load_state for its checkpoint state")
 
     __inspector_fields__ = {
-        "enabled": inspector_field(True, tooltip="Enable this component's behavior."),
+        "enabled": fields.value(True, tooltip="Enable this component's behavior."),
     }
     def __init__(self, *, enabled: bool = True) -> None:
         """Initialize an unattached component.

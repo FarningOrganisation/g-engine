@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, TypeAlias
 from warnings import warn
 
 import pymunk
-from .inspector import inspector_field
+from . import fields
 from .math import Vec2
 
 from .components import (
@@ -208,14 +208,14 @@ class PhysicsBody(Component):
     """
 
     __inspector_fields__ = {
-        "body_type": inspector_field("dynamic", choices=("dynamic", "kinematic", "static"), tooltip="Dynamic responds to forces; Kinematic moves by velocity; Static stays fixed."),
-        "velocity": inspector_field(Vec2(), tooltip="Linear velocity in pixels per second."),
-        "angular_velocity": inspector_field(0.0, tooltip="Clockwise angular velocity in degrees per second."),
-        "gravity_scale": inspector_field(1.0, minimum=0, tooltip="Multiplier applied to the scene's gravity."),
-        "fixed_rotation": inspector_field(False, tooltip="Prevent physics from rotating the body."),
-        "categories": inspector_field(0xFFFFFFFF, widget="mask", group="Collision Filtering", group_expanded=False, tooltip="Shared collision categories for colliders without a filtering override."),
-        "mask": inspector_field(0xFFFFFFFF, widget="mask", group="Collision Filtering", group_expanded=False, tooltip="Categories the body's inheriting colliders can interact with."),
-        "group": inspector_field(0, group="Collision Filtering", group_expanded=False, minimum=0, tooltip="Shapes with the same nonzero group do not collide."),
+        "body_type": fields.value("dynamic", choices=("dynamic", "kinematic", "static"), tooltip="Dynamic responds to forces; Kinematic moves by velocity; Static stays fixed."),
+        "velocity": fields.value(Vec2(), tooltip="Linear velocity in pixels per second."),
+        "angular_velocity": fields.value(0.0, tooltip="Clockwise angular velocity in degrees per second."),
+        "gravity_scale": fields.value(1.0, minimum=0, tooltip="Multiplier applied to the scene's gravity."),
+        "fixed_rotation": fields.value(False, tooltip="Prevent physics from rotating the body."),
+        "categories": fields.value(0xFFFFFFFF, widget="mask", group="Collision Filtering", group_expanded=False, tooltip="Shared collision categories for colliders without a filtering override."),
+        "mask": fields.value(0xFFFFFFFF, widget="mask", group="Collision Filtering", group_expanded=False, tooltip="Categories the body's inheriting colliders can interact with."),
+        "group": fields.value(0, group="Collision Filtering", group_expanded=False, minimum=0, tooltip="Shapes with the same nonzero group do not collide."),
     }
     def __init__(
         self,

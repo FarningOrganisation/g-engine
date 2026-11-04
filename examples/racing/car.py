@@ -14,7 +14,7 @@ from g import (
     PhysicsBody,
     Script,
     TrailRenderer,
-    inspector_field,
+    fields,
     requires_components,
     scene_component,
 )
@@ -31,37 +31,37 @@ def _move_toward(current: float, target: float, amount: float) -> float:
 class Car(Script):
     """Arcade top-down car motor driven through :meth:`drive`."""
 
-    max_forward_speed: float = inspector_field(
+    max_forward_speed: float = fields.value(
         420.0,
         minimum=0,
         tooltip="Maximum forward speed in pixels per second.",
     )
-    max_reverse_speed: float = inspector_field(
+    max_reverse_speed: float = fields.value(
         160.0,
         minimum=0,
         tooltip="Maximum reverse speed in pixels per second.",
     )
-    acceleration: float = inspector_field(
+    acceleration: float = fields.value(
         520.0,
         minimum=0,
         tooltip="Forward or reverse speed gained per second.",
     )
-    braking: float = inspector_field(
+    braking: float = fields.value(
         900.0,
         minimum=0,
         tooltip="Speed removed per second while braking.",
     )
-    coasting: float = inspector_field(
+    coasting: float = fields.value(
         180.0,
         minimum=0,
         tooltip="Speed removed per second with no throttle.",
     )
-    lateral_grip: float = inspector_field(
+    lateral_grip: float = fields.value(
         720.0,
         minimum=0,
         tooltip="Sideways speed removed per second.",
     )
-    steering_speed: float = inspector_field(
+    steering_speed: float = fields.value(
         150.0,
         minimum=0,
         tooltip="Maximum steering speed in degrees per second.",
@@ -304,28 +304,28 @@ class CarController(Script):
 @requires_components(Car)
 @scene_component("car.CarEffects", display_name="Car Effects")
 class CarEffects(Script):
-    minimum_drift_speed: float = inspector_field(
+    minimum_drift_speed: float = fields.value(
         90.0,
         minimum=0,
         tooltip="Minimum forward speed before drift effects start.",
     )
-    minimum_lateral_speed: float = inspector_field(
+    minimum_lateral_speed: float = fields.value(
         45.0,
         minimum=0,
         tooltip="Minimum sideways speed before drift effects start.",
     )
-    minimum_slip: float = inspector_field(
+    minimum_slip: float = fields.value(
         0.18,
         minimum=0,
         tooltip="Minimum lateral-to-forward speed ratio for drifting.",
     )
-    oil_grip: float = inspector_field(
+    oil_grip: float = fields.value(
         0.0,
         minimum=0,
         maximum=1,
         tooltip="Lateral grip during the oil effect; zero means no grip.",
     )
-    oil_duration: float = inspector_field(
+    oil_duration: float = fields.value(
         6.0,
         minimum=0.001,
         tooltip="Seconds the oil effect lasts after leaving all oil surfaces.",
@@ -462,7 +462,7 @@ class CarEffects(Script):
 @requires_components(Area)
 @scene_component("car.OilSurface", display_name="Oil Surface")
 class OilSurface(Script):
-    splash_interval: float = inspector_field(
+    splash_interval: float = fields.value(
         0.12,
         minimum=0.01,
         tooltip="Seconds between oil contact refreshes while a car remains on oil.",

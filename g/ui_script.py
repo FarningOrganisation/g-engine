@@ -68,21 +68,37 @@ class UIScript:
         """Current game resource manager."""
         return self.game.resources
 
-    def get_widget(
+    def get_widget_by_id(
         self,
         identifier: str,
         widget_type: type[WidgetType],
     ) -> WidgetType | None:
         """Return a widget by stable ID when it has the expected type."""
-        return self.view.get_widget(identifier, widget_type)
+        return self.view.get_widget_by_id(identifier, widget_type)
 
-    def require_widget(
+    def require_widget_by_id(
         self,
         identifier: str,
         widget_type: type[WidgetType],
     ) -> WidgetType:
         """Return a required widget by stable ID and expected type."""
-        return self.view.require_widget(identifier, widget_type)
+        return self.view.require_widget_by_id(identifier, widget_type)
+
+    def get_widget_by_name(
+        self,
+        name: str,
+        widget_type: type[WidgetType],
+    ) -> WidgetType | None:
+        """Return the first named widget of the expected type."""
+        return self.view.get_widget_by_name(name, widget_type)
+
+    def require_widget_by_name(
+        self,
+        name: str,
+        widget_type: type[WidgetType],
+    ) -> WidgetType:
+        """Return the first required named widget of the expected type."""
+        return self.view.require_widget_by_name(name, widget_type)
 
     def on_attach(self) -> None:
         """Run after attachment to a view."""
@@ -188,21 +204,37 @@ class UIElementScript:
         """Arranged element height in virtual UI pixels."""
         return self.element.height
 
-    def get_widget(
+    def get_widget_by_id(
         self,
         identifier: str,
         widget_type: type[WidgetType],
     ) -> WidgetType | None:
         """Return a widget in the same view by stable ID."""
-        return self.view.get_widget(identifier, widget_type)
+        return self.view.get_widget_by_id(identifier, widget_type)
 
-    def require_widget(
+    def require_widget_by_id(
         self,
         identifier: str,
         widget_type: type[WidgetType],
     ) -> WidgetType:
         """Return a required widget in the same view by stable ID."""
-        return self.view.require_widget(identifier, widget_type)
+        return self.view.require_widget_by_id(identifier, widget_type)
+
+    def get_widget_by_name(
+        self,
+        name: str,
+        widget_type: type[WidgetType],
+    ) -> WidgetType | None:
+        """Return the first named widget in the same view."""
+        return self.view.get_widget_by_name(name, widget_type)
+
+    def require_widget_by_name(
+        self,
+        name: str,
+        widget_type: type[WidgetType],
+    ) -> WidgetType:
+        """Return the first required named widget in the same view."""
+        return self.view.require_widget_by_name(name, widget_type)
 
     def on_attach(self) -> None:
         """Run after attachment to an element."""

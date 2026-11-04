@@ -9,7 +9,7 @@ from ..components import (
     requires_components,
 )
 from ..physics import BodyType, PhysicsBody, PhysicsTarget
-from ..inspector import inspector_field
+from .. import fields
 
 
 def _approach(current: float, target: float, amount: float) -> float:
@@ -25,18 +25,18 @@ class PlatformerMotor(Script):
 
     Requires a Collider and automatically adds a PhysicsBody when absent.
     """
-    speed: float = inspector_field(240.0, minimum=0, tooltip="Movement speed along the ground, in pixels per second.")
-    acceleration: float = inspector_field(1800.0, minimum=0.001, tooltip="Speed gained per second while grounded.")
-    air_acceleration: float = inspector_field(900.0, minimum=0.001, tooltip="Horizontal speed change per second while airborne.")
-    deceleration: float = inspector_field(2200.0, minimum=0.001, tooltip="Speed lost per second when grounded with no movement input.")
-    jump_speed: float = inspector_field(520.0, minimum=0, tooltip="Upward velocity applied to each jump, in pixels per second.")
-    max_fall_speed: float = inspector_field(900.0, minimum=0.001, tooltip="Maximum downward velocity while airborne.")
-    gravity_scale: float = inspector_field(1.0, minimum=0, tooltip="Multiplier applied to the scene's gravity.")
-    max_slope: float = inspector_field(50.0, minimum=0, maximum=89.9, tooltip="Maximum walkable slope angle in degrees.")
-    ground_snap_distance: float = inspector_field(8.0, minimum=0, tooltip="Ground support recovery distance in pixels. Zero disables snapping.")
-    coyote_time: float = inspector_field(0.1, minimum=0, tooltip="Seconds after leaving ground during which a ground jump is still allowed.")
-    jump_buffer_time: float = inspector_field(0.1, minimum=0, tooltip="Seconds a jump request waits for landing.")
-    allow_double_jump: bool = inspector_field(False, tooltip="Allow one extra airborne jump. Resets on landing.")
+    speed: float = fields.value(240.0, minimum=0, tooltip="Movement speed along the ground, in pixels per second.")
+    acceleration: float = fields.value(1800.0, minimum=0.001, tooltip="Speed gained per second while grounded.")
+    air_acceleration: float = fields.value(900.0, minimum=0.001, tooltip="Horizontal speed change per second while airborne.")
+    deceleration: float = fields.value(2200.0, minimum=0.001, tooltip="Speed lost per second when grounded with no movement input.")
+    jump_speed: float = fields.value(520.0, minimum=0, tooltip="Upward velocity applied to each jump, in pixels per second.")
+    max_fall_speed: float = fields.value(900.0, minimum=0.001, tooltip="Maximum downward velocity while airborne.")
+    gravity_scale: float = fields.value(1.0, minimum=0, tooltip="Multiplier applied to the scene's gravity.")
+    max_slope: float = fields.value(50.0, minimum=0, maximum=89.9, tooltip="Maximum walkable slope angle in degrees.")
+    ground_snap_distance: float = fields.value(8.0, minimum=0, tooltip="Ground support recovery distance in pixels. Zero disables snapping.")
+    coyote_time: float = fields.value(0.1, minimum=0, tooltip="Seconds after leaving ground during which a ground jump is still allowed.")
+    jump_buffer_time: float = fields.value(0.1, minimum=0, tooltip="Seconds a jump request waits for landing.")
+    allow_double_jump: bool = fields.value(False, tooltip="Allow one extra airborne jump. Resets on landing.")
 
     def __init__(
         self,

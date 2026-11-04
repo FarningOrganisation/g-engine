@@ -86,12 +86,15 @@ class DataAssetField:
 
     @property
     def display_name(self) -> str:
+        """Return the label shown for this field in the editor."""
         return self.label or self.name.replace("_", " ").title() or "Item"
 
     def default_value(self) -> DataValue:
+        """Return an independent copy of the field's default value."""
         return decode_data_value(encode_data_value(self.default))
 
     def to_record(self, *, nested: bool = False) -> dict[str, object]:
+        """Serialize this field schema to a JSON-compatible record."""
         record: dict[str, object] = {
             "type": self.kind,
             "default": encode_data_value(self.default),
@@ -115,6 +118,7 @@ class DataAssetField:
         *,
         nested: bool = False,
     ) -> DataAssetField:
+        """Create a field schema from a JSON-compatible record."""
         if not isinstance(record, dict):
             raise DataAssetFormatError("data field must be an object")
         kind = record.get("type")
@@ -181,6 +185,7 @@ class DataAssetType:
 
     @classmethod
     def create(cls, name: str = "DataAsset") -> DataAssetType:
+        """Create an empty Data Asset Type with an identifier inferred from its name."""
         words = re.findall(r"[A-Za-z0-9]+", name)
         identifier = "".join(
             word[0].upper() + word[1:]
@@ -191,12 +196,14 @@ class DataAssetType:
         return cls(f"game.{identifier}", name)
 
     def defaults(self) -> dict[str, DataValue]:
+        """Return fresh default values keyed by field name."""
         return {
             field.name: field.default_value()
             for field in self.fields
         }
 
     def to_record(self) -> dict[str, object]:
+        """Serialize this Data Asset Type to a JSON-compatible record."""
         return {
             "format": DATA_ASSET_TYPE_FORMAT,
             "version": DATA_ASSET_VERSION,
@@ -206,10 +213,12 @@ class DataAssetType:
         }
 
     def write(self, path: str | Path) -> None:
+        """Write this Data Asset Type to a JSON file."""
         _write_json(Path(path), self.to_record())
 
     @classmethod
     def read(cls, path: str | Path) -> DataAssetType:
+        """Read a Data Asset Type from a JSON file."""
         record = _read_json(Path(path))
         if record.get("format") != DATA_ASSET_TYPE_FORMAT:
             raise DataAssetFormatError("not a Data Asset Type file")
@@ -244,9 +253,11 @@ class DataAsset:
 
     @classmethod
     def create(cls, asset_type: DataAssetType) -> DataAsset:
+        """Create a Data Asset populated with the type's default values."""
         return cls(asset_type.type_id, asset_type.defaults())
 
     def validate(self, asset_type: DataAssetType) -> None:
+        """Validate this asset's type, fields, and values against a schema."""
         if self.type_id != asset_type.type_id:
             raise DataAssetFormatError(
                 f"asset uses type {self.type_id!r}, expected "
@@ -265,6 +276,7 @@ class DataAsset:
             )
 
     def synchronized(self, asset_type: DataAssetType) -> DataAsset:
+        """Return a validated asset synchronized with the schema's fields."""
         values = {
             field.name: self.values.get(
                 field.name,
@@ -277,6 +289,7 @@ class DataAsset:
         return result
 
     def to_record(self) -> dict[str, object]:
+        """Serialize this Data Asset to a JSON-compatible record."""
         return {
             "format": DATA_ASSET_FORMAT,
             "version": DATA_ASSET_VERSION,
@@ -285,10 +298,12 @@ class DataAsset:
         }
 
     def write(self, path: str | Path) -> None:
+        """Write this Data Asset to a JSON file."""
         _write_json(Path(path), self.to_record())
 
     @classmethod
     def read(cls, path: str | Path) -> DataAsset:
+        """Read a Data Asset from a JSON file."""
         record = _read_json(Path(path))
         if record.get("format") != DATA_ASSET_FORMAT:
             raise DataAssetFormatError("not a Data Asset file")
@@ -312,6 +327,7 @@ class DataAssetLibrary:
         self.root = Path(root).expanduser().resolve()
 
     def types(self) -> tuple[tuple[Path, DataAssetType], ...]:
+        """Discover all Data Asset Types below the library root."""
         discovered: list[tuple[Path, DataAssetType]] = []
         identifiers: set[str] = set()
         for path in sorted(self.root.rglob(f"*{DATA_ASSET_TYPE_SUFFIX}")):
@@ -326,6 +342,7 @@ class DataAssetLibrary:
         return tuple(discovered)
 
     def type_by_id(self, type_id: str) -> DataAssetType:
+        """Return the Data Asset Type with the requested identifier."""
         for _, asset_type in self.types():
             if asset_type.type_id == type_id:
                 return asset_type
@@ -333,15 +350,27 @@ class DataAssetLibrary:
             f"unknown Data Asset Type: {type_id!r}"
         )
 
-    def load(self, reference: str | Path | DataAssetRef) -> DataAsset:
+    def load(
+        self,
+        reference: str | Path | DataAssetRef,
+        *,
+        expected_type: str | None = None,
+    ) -> DataAsset:
+        """Load, synchronize, and validate a referenced Data Asset."""
         path = self.resolve(reference)
         asset = DataAsset.read(path)
+        if expected_type is not None and asset.type_id != expected_type:
+            raise DataAssetFormatError(
+                f"Data Asset {Path(reference).as_posix()!r} has type "
+                f"{asset.type_id!r}, expected {expected_type!r}"
+            )
         asset_type = self.type_by_id(asset.type_id)
         synchronized = asset.synchronized(asset_type)
         self.validate_references(synchronized, asset_type)
         return synchronized
 
     def resolve(self, reference: str | Path | DataAssetRef) -> Path:
+        """Resolve a project-relative Data Asset reference below the library root."""
         path = Path(reference)
         if path.is_absolute():
             raise DataAssetFormatError(
@@ -363,6 +392,7 @@ class DataAssetLibrary:
         asset: DataAsset,
         asset_type: DataAssetType,
     ) -> None:
+        """Validate every external reference stored in a Data Asset."""
         for field in asset_type.fields:
             self._validate_field_references(
                 field,

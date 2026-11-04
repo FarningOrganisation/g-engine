@@ -449,8 +449,62 @@ def as_behaviour(value: BehaviourInput) -> Behaviour:
     return Sequence(*tuple(value))
 
 
-class AnimationHandle:
-    """Control and inspect a running game-object animation."""
+class AnimationHandle(ABC):
+    """Common control interface for running animations."""
+
+    @property
+    @abstractmethod
+    def status(self) -> BehaviourStatus:
+        """Current terminal or running status."""
+        pass
+
+    @property
+    @abstractmethod
+    def running(self) -> bool:
+        """Whether the animation is running and not paused."""
+        pass
+
+    @property
+    @abstractmethod
+    def paused(self) -> bool:
+        """Whether animation updates are paused."""
+        pass
+
+    @property
+    @abstractmethod
+    def completed(self) -> bool:
+        """Whether the animation finished successfully."""
+        pass
+
+    @property
+    @abstractmethod
+    def cancelled(self) -> bool:
+        """Whether the animation was cancelled."""
+        pass
+
+    @abstractmethod
+    def pause(self) -> None:
+        """Pause animation updates."""
+        pass
+
+    @abstractmethod
+    def resume(self) -> None:
+        """Resume animation updates."""
+        pass
+
+    @abstractmethod
+    def cancel(self) -> None:
+        """Cancel the animation."""
+        pass
+
+    @abstractmethod
+    def restart(self) -> None:
+        """Reset and restart the animation."""
+        pass
+
+
+class ObjectAnimationHandle(AnimationHandle):
+    """Control one animation running on a game object's behaviour runner."""
 
     def __init__(
         self,
@@ -460,7 +514,7 @@ class AnimationHandle:
         loop: bool,
         on_complete: Callable[[GameObject], None] | None,
     ) -> None:
-        """Initialize an animation control handle."""
+        """Initialize a single-object animation handle."""
         self._runner = runner
         self._behaviour = behaviour
         self._loop = loop
@@ -633,7 +687,245 @@ class AnimationBuilder:
         )
 
 
-class AnimationGroupHandle:
+class AnimationSequenceHandle(AnimationHandle):
+    """Control animations composed into parallel and sequential stages."""
+
+    def __init__(
+        self,
+        stages: tuple[
+            tuple[tuple[GameObject, Behaviour], ...],
+            ...,
+        ],
+        game_objects: tuple[GameObject, ...],
+        *,
+        loop: bool,
+        on_complete: (
+            Callable[[tuple[GameObject, ...]], None] | None
+        ),
+    ) -> None:
+        """Start a prepared animation composition."""
+        self._stages = stages
+        self._game_objects = game_objects
+        self._loop = loop
+        self._on_complete = on_complete
+        self._handles: tuple[AnimationHandle, ...] = ()
+        self._stage_index = 0
+        self._completed: set[int] = set()
+        self._status = BehaviourStatus.RUNNING
+        self._paused = False
+        self._generation = 0
+        self._start_stage(defer_first_update=False)
+
+    @property
+    def handles(self) -> tuple[AnimationHandle, ...]:
+        """Handles for the currently active parallel stage."""
+        return self._handles
+
+    @property
+    def status(self) -> BehaviourStatus:
+        """Current aggregate composition status."""
+        if (
+            self._status is BehaviourStatus.RUNNING
+            and self._handles
+            and not any(handle.running or handle.paused for handle in self._handles)
+            and any(handle.cancelled for handle in self._handles)
+        ):
+            self._status = BehaviourStatus.CANCELLED
+            self._paused = False
+        return self._status
+
+    @property
+    def running(self) -> bool:
+        """Whether the composition is running and not paused."""
+        return (
+            self.status is BehaviourStatus.RUNNING
+            and not self._paused
+        )
+
+    @property
+    def paused(self) -> bool:
+        """Whether the active stage is paused."""
+        return self._paused
+
+    @property
+    def completed(self) -> bool:
+        """Whether every stage completed successfully."""
+        return self.status is BehaviourStatus.SUCCESS
+
+    @property
+    def cancelled(self) -> bool:
+        """Whether the composition was cancelled."""
+        return self.status is BehaviourStatus.CANCELLED
+
+    def pause(self) -> None:
+        """Pause every animation in the active stage."""
+        if self.status is not BehaviourStatus.RUNNING:
+            return
+        for handle in self._handles:
+            handle.pause()
+        self._paused = True
+
+    def resume(self) -> None:
+        """Resume every animation in the active stage."""
+        if self.status is not BehaviourStatus.RUNNING:
+            return
+        for handle in self._handles:
+            handle.resume()
+        self._paused = False
+
+    def cancel(self) -> None:
+        """Cancel the active stage and the remaining composition."""
+        if self.status is not BehaviourStatus.RUNNING:
+            return
+        self._generation += 1
+        for handle in self._handles:
+            handle.cancel()
+        self._status = BehaviourStatus.CANCELLED
+        self._paused = False
+
+    def restart(self) -> None:
+        """Cancel the active stage and restart from the first stage."""
+        self._generation += 1
+        for handle in self._handles:
+            handle.cancel()
+        self._stage_index = 0
+        self._status = BehaviourStatus.RUNNING
+        self._paused = False
+        self._start_stage(defer_first_update=False)
+
+    def _start_stage(self, *, defer_first_update: bool) -> None:
+        from .components import BehaviourRunner
+
+        generation = self._generation
+        stage = self._stages[self._stage_index]
+        self._completed.clear()
+        handles: list[AnimationHandle] = []
+
+        def completion(index: int) -> Callable[[GameObject], None]:
+            def complete(_: GameObject) -> None:
+                if generation != self._generation:
+                    return
+                self._completed.add(index)
+                if len(self._completed) == len(stage):
+                    self._advance()
+
+            return complete
+
+        for index, (game_object, behaviour) in enumerate(stage):
+            runner = game_object.get_component(BehaviourRunner)
+            if runner is None:
+                runner = game_object.add_component(BehaviourRunner())
+            scene = game_object.scene
+            needs_transition_barrier = (
+                defer_first_update
+                and scene is not None
+                and runner._last_scene_update != scene._update_generation
+            )
+            stage_behaviour = (
+                Sequence(Wait(0), behaviour)
+                if needs_transition_barrier
+                else behaviour
+            )
+            handles.append(runner.play_animation(
+                stage_behaviour,
+                on_complete=completion(index),
+            ))
+        self._handles = tuple(handles)
+
+    def _advance(self) -> None:
+        if self._stage_index + 1 < len(self._stages):
+            self._stage_index += 1
+            self._start_stage(defer_first_update=True)
+            return
+        if self._loop:
+            self._stage_index = 0
+            self._start_stage(defer_first_update=True)
+            return
+        self._status = BehaviourStatus.SUCCESS
+        self._paused = False
+        if self._on_complete is not None:
+            self._on_complete(self._game_objects)
+
+
+class AnimationSequenceBuilder:
+    """Compose object animations into sequential and parallel stages."""
+
+    def __init__(self) -> None:
+        """Create an empty animation composition."""
+        self._stages: list[tuple[AnimationBuilder, ...]] = []
+
+    def then(
+        self,
+        *animations: AnimationBuilder,
+    ) -> AnimationSequenceBuilder:
+        """Append animations as consecutive stages."""
+        if not animations:
+            raise ValueError("animations must not be empty")
+        for animation in animations:
+            if not isinstance(animation, AnimationBuilder):
+                raise TypeError("animations must be animation builders")
+            self._stages.append((animation,))
+        return self
+
+    def parallel(
+        self,
+        *animations: AnimationBuilder,
+    ) -> AnimationSequenceBuilder:
+        """Append animations that run together as one stage."""
+        if not animations:
+            raise ValueError("animations must not be empty")
+        if any(
+            not isinstance(animation, AnimationBuilder)
+            for animation in animations
+        ):
+            raise TypeError("animations must be animation builders")
+        game_objects = tuple(
+            animation._game_object for animation in animations
+        )
+        if len({id(game_object) for game_object in game_objects}) != len(
+            game_objects
+        ):
+            raise ValueError(
+                "parallel animations must target unique game objects; "
+                "use AnimationBuilder.parallel() for one object"
+            )
+        self._stages.append(tuple(animations))
+        return self
+
+    def start(
+        self,
+        *,
+        loop: bool = False,
+        on_complete: (
+            Callable[[tuple[GameObject, ...]], None] | None
+        ) = None,
+    ) -> AnimationSequenceHandle:
+        """Start the composition and return one aggregate control handle."""
+        if not self._stages:
+            raise ValueError(
+                "animation sequence must contain at least one stage"
+            )
+        stages = tuple(
+            tuple(
+                (animation._game_object, animation._build())
+                for animation in stage
+            )
+            for stage in self._stages
+        )
+        game_objects = tuple(dict.fromkeys(
+            game_object
+            for stage in stages
+            for game_object, _ in stage
+        ))
+        return AnimationSequenceHandle(
+            stages,
+            game_objects,
+            loop=loop,
+            on_complete=on_complete,
+        )
+
+
+class AnimationGroupHandle(AnimationHandle):
     """Control and inspect animations started together on multiple targets."""
 
     def __init__(
@@ -884,3 +1176,20 @@ def animate_together(
             "animate_together targets must be game objects or renderers"
         )
     return AnimationGroupBuilder(targets)
+
+
+def animate_parallel(
+    *animations: AnimationBuilder,
+) -> AnimationSequenceBuilder:
+    """Compose different-object animations into one parallel stage."""
+    return AnimationSequenceBuilder().parallel(*animations)
+
+
+def animation_sequence(
+    *animations: AnimationBuilder,
+) -> AnimationSequenceBuilder:
+    """Compose animations into consecutive stages."""
+    builder = AnimationSequenceBuilder()
+    if animations:
+        builder.then(*animations)
+    return builder

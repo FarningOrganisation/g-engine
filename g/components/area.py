@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 
 from .base import Component, requires_components
 from .collider import Collider, ColliderMode
-from ..inspector import inspector_field
+from .. import fields
 
 if TYPE_CHECKING:
     from ..nodes import GameObject
@@ -24,7 +24,7 @@ class Area(Component):
     """
 
     __inspector_fields__ = {
-        "collider_index": inspector_field(0, minimum=0, tooltip="Index among this object's colliders. The selected collider becomes a sensor."),
+        "collider_index": fields.value(0, minimum=0, tooltip="Index among this object's colliders. The selected collider becomes a sensor."),
     }
 
     def __init__(self, collider_index: int = 0, *, enabled: bool = True) -> None:

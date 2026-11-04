@@ -18,8 +18,7 @@ from g import (
     ProjectExportConfig,
     ProjectNetworkConfig,
     SceneSerializer,
-    inspector_field,
-    network_field,
+    fields,
 )
 from g.export import prepare_export
 
@@ -36,8 +35,8 @@ def _wait_until(condition, *sessions, timeout: float = 3) -> None:
 
 
 class SharedState(Component):
-    health: int = network_field(100)
-    local_cache: int = inspector_field(7)
+    health: int = fields.networked(100)
+    local_cache: int = fields.value(7)
 
 
 class NetworkTests(unittest.TestCase):

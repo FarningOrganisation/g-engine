@@ -22,7 +22,7 @@ from g import (
     create_stateful_sprite,
 )
 from g.resources import source_of
-from g.inspector import inspector_fields
+from g.fields import inspector_fields
 from g.persistence import SceneFormatError, scene_types
 
 

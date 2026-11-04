@@ -5,7 +5,7 @@ import pyglet
 from .shape_style import ShapeStyle
 from .styled_shape_renderer import StyledShapeRenderer
 from ..resources import Color
-from ..inspector import inspector_field
+from .. import fields
 from ..runtime import NullDrawable, presentation_enabled
 
 class CircleRenderer(StyledShapeRenderer):
@@ -15,7 +15,7 @@ class CircleRenderer(StyledShapeRenderer):
         radius: Circle radius in local pixels.
     """
     __inspector_fields__ = {
-        "radius": inspector_field(32.0, minimum=0, tooltip="Circle radius in local pixels."),
+        "radius": fields.value(32.0, minimum=0, tooltip="Circle radius in local pixels."),
     }
     def __init__(
         self,

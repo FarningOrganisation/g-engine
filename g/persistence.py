@@ -79,9 +79,9 @@ from .gui import (
     Widget,
 )
 from .math import Vec2
-from .inspector import inspector_fields, public_field_names
+from .fields import InspectorField, inspector_fields, public_field_names
 from .nodes import GameObject
-from .data_assets import DataAssetRef
+from .data_assets import DataAssetLibrary, DataAssetRef
 from .resources import AssetPath
 from .physics import (
     BodyType,
@@ -94,7 +94,14 @@ from .presentation import (
     PresentationSettings,
     ScalingMode,
 )
-from .resources import Animation, Color, Font, Image, SpriteSheetRegion
+from .resources import (
+    Animation,
+    Color,
+    Font,
+    Image,
+    Sound,
+    SpriteSheetRegion,
+)
 from .scene import ObjectLayer, Scene
 from .tilemap import (
     ColorTileSet,
@@ -597,7 +604,10 @@ class SceneSaveContext:
     asset_root: Path
     include_runtime_state: bool = False
 
-    def resource_path(self, resource: Image | Animation | Font) -> str:
+    def resource_path(
+        self,
+        resource: Image | Animation | Sound | Font,
+    ) -> str:
         filename = resource._filename
         if filename is None:
             raise SceneFormatError(
@@ -615,6 +625,8 @@ class SceneSaveContext:
             return {"$data_asset": str(value)}
         if isinstance(value, AssetPath):
             return {"$asset": str(value)}
+        if isinstance(value, (Image, Animation, Sound, Font)):
+            return {"$asset": self.resource_path(value)}
         if value is None or isinstance(value, (bool, int, float, str)):
             return value
         if isinstance(value, Vec2):
@@ -1263,7 +1275,11 @@ class SceneTypeRegistry:
             value: PersistedType, context: SceneSaveContext
         ) -> Mapping[str, object]:
             dumped = {
-                field: context.encode(getattr(value, field))
+                field: context.encode(
+                    metadata[field].serialized_value(value)
+                    if field in metadata
+                    else getattr(value, field)
+                )
                 for field in field_names
             }
             if include_component_enabled:
@@ -1291,7 +1307,26 @@ class SceneTypeRegistry:
                 )
             for field in field_names:
                 if field in properties:
-                    setattr(value, field, context.decode(properties[field]))
+                    decoded = context.decode(properties[field])
+                    declaration = metadata.get(field)
+                    if declaration is None:
+                        setattr(value, field, decoded)
+                        continue
+                    try:
+                        resolved, source = _resolve_declared_field(
+                            declaration,
+                            decoded,
+                            context,
+                        )
+                    except (OSError, ValueError, LookupError) as error:
+                        raise SceneFormatError(
+                            f"invalid field {name}.{field}: {error}"
+                        ) from error
+                    declaration.restore(
+                        value,
+                        resolved,
+                        source=source,
+                    )
             if include_component_enabled:
                 value.enabled = bool(properties.get("enabled", True))  # type: ignore[attr-defined]
 
@@ -1303,6 +1338,58 @@ class SceneTypeRegistry:
             restore if restore is not None else default_restore,
             field_names,
         )
+
+
+def _resolve_declared_field(
+    field: InspectorField[Any],
+    value: object,
+    context: SceneLoadContext,
+) -> tuple[object, object | None]:
+    if field.data_asset_type is not None:
+        if not isinstance(value, (str, DataAssetRef)):
+            raise ValueError("Data Asset reference must be a path string")
+        source = DataAssetRef(value)
+        if not source:
+            if field.required:
+                raise ValueError("required Data Asset reference is empty")
+            return None, source
+        loaded = DataAssetLibrary(context.asset_root).load(
+            source,
+            expected_type=field.data_asset_type,
+        )
+        return loaded, source
+    if field.asset_kind is not None:
+        if not isinstance(value, (str, AssetPath)):
+            raise ValueError("asset reference must be a path string")
+        source = AssetPath(value)
+        if not source:
+            if field.required:
+                raise ValueError("required asset reference is empty")
+            return None, source
+        if not context.resource_exists(source):
+            if context.allow_missing_resources:
+                return None, source
+            context.resource_path(source)
+        resources = context.game.resources
+        loaders = {
+            "image": resources.load_image,
+            "animation": resources.load_animation,
+            "sound": resources.load_sound,
+            "font": resources.load_font,
+            "particle": resources.load_particle,
+        }
+        return loaders[field.asset_kind](source), source
+    if field.reference_kind is not None:
+        if value is None:
+            if field.required:
+                raise ValueError("required scene reference is empty")
+            return None, None
+        if not isinstance(value, GameObject):
+            raise ValueError("scene reference must point to a GameObject")
+        if field.reference_kind == "script":
+            return None, value
+        return value, value
+    return value, None
 
 
 def _empty_object(value_type: type[GameObject]) -> CreateFunction[GameObject]:
@@ -2924,7 +3011,7 @@ class SceneSerializer:
     ) -> None:
         if not isinstance(raw_element, dict):
             raise SceneFormatError("GUI element must be an object")
-        widget = view.require_widget(
+        widget = view.require_widget_by_id(
             self._required_string(raw_element, "id")
         )
         raw_scripts = raw_element.get("scripts", [])
@@ -3492,7 +3579,7 @@ class SceneSerializer:
     ) -> None:
         if not isinstance(raw_element, dict):
             raise SceneFormatError("GUI element must be an object")
-        widget = view.require_widget(
+        widget = view.require_widget_by_id(
             self._required_string(raw_element, "id")
         )
         raw_scripts = raw_element.get("scripts", [])

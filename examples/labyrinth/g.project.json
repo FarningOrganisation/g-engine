@@ -16,10 +16,13 @@
     "fullscreen": false
   },
   "script_modules": [
-    "player",
-    "sprites.ghost",
-    "turn_controller",
-    "h_u_d_health"
+    "scripts.grid",
+    "scripts.enemy",
+    "scripts.player",
+    "scripts.turn_controller",
+    "scripts.hud_health",
+    "scripts.chest_ui",
+    "scripts.chest"
   ],
   "export": {
     "name": "Game",

@@ -504,7 +504,7 @@ class EditorStateTests(unittest.TestCase):
 
     def test_collider_inspector_shape_choices_and_shape_change_are_undoable(self) -> None:
         from g import Collider
-        from g.inspector import inspector_fields
+        from g.fields import inspector_fields
 
         self.assertEqual(inspector_fields(Collider)["shape"].choices, Collider.SHAPES)
         self.assertEqual(

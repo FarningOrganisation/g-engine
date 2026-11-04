@@ -18,6 +18,8 @@ from pyglet.image.animation import AnimationFrame as PygletAnimationFrame
 from pyglet.media import Player as PygletPlayer
 from pyglet.media import Source as PygletSource
 
+from .particles import ParticleEffectDefinition
+
 
 Color: TypeAlias = tuple[int, int, int] | tuple[int, int, int, int]
 ResourceKind: TypeAlias = Literal["image", "animation", "sound", "font"]
@@ -686,6 +688,7 @@ class ResourceManager:
         self._animations: dict[str, Animation] = {}
         self._sounds: dict[str, Sound] = {}
         self._fonts: dict[str, Font] = {}
+        self._particles: dict[str, ParticleEffectDefinition] = {}
 
     @property
     def asset_root(self) -> Path:
@@ -822,8 +825,21 @@ class ResourceManager:
             self._fonts[key] = font
         return font
 
+    def load_particle(
+        self,
+        filename: str | PathLike[str],
+    ) -> ParticleEffectDefinition:
+        """Load a particle effect definition or return its cached instance."""
+        path = self._resource_path(filename)
+        key = str(path)
+        particle = self._particles.get(key)
+        if particle is None:
+            particle = ParticleEffectDefinition.read(path)
+            self._particles[key] = particle
+        return particle
+
     def unload(self, filename: str | PathLike[str]) -> None:
-        """Remove a path's cached image, animation, sound, and font."""
+        """Remove a path's cached resources."""
         key = str(self._resource_path(filename))
         self._images = {
             image_key: image
@@ -833,6 +849,7 @@ class ResourceManager:
         self._animations.pop(key, None)
         self._sounds.pop(key, None)
         self._fonts.pop(key, None)
+        self._particles.pop(key, None)
 
     def clear(self) -> None:
         """Clear every resource cache."""
@@ -840,6 +857,7 @@ class ResourceManager:
         self._animations.clear()
         self._sounds.clear()
         self._fonts.clear()
+        self._particles.clear()
 
 
 ImageSource: TypeAlias = Image | Animation

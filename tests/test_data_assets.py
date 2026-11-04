@@ -145,6 +145,30 @@ class DataAssetTests(unittest.TestCase):
             ):
                 DataAssetLibrary(root).load("item.asset.json")
 
+    def test_load_can_require_a_specific_type(self) -> None:
+        effect_type, item_type = self.item_types()
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            effect_type.write(root / "effect.asset-type.json")
+            item_type.write(root / "item.asset-type.json")
+            DataAsset.create(item_type).write(root / "item.asset.json")
+            library = DataAssetLibrary(root)
+
+            loaded = library.load(
+                "item.asset.json",
+                expected_type="game.Item",
+            )
+
+            self.assertEqual(loaded.type_id, "game.Item")
+            with self.assertRaisesRegex(
+                DataAssetFormatError,
+                "expected 'game.ItemEffect'",
+            ):
+                library.load(
+                    "item.asset.json",
+                    expected_type="game.ItemEffect",
+                )
+
     def test_invalid_nested_list_item_is_rejected(self) -> None:
         field = DataAssetField(
             "matrix",

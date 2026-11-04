@@ -6,7 +6,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from math import cos, isfinite, radians, sin, tau
 
-from ..inspector import inspector_field
+from .. import fields
 from ..resources import Color
 from .base import Component
 from .renderer_utils import _transform_point
@@ -60,30 +60,30 @@ class Light2D(Component, ABC):
     """
 
     __inspector_fields__ = {
-        "color": inspector_field(
+        "color": fields.value(
             [255, 255, 255, 255],
             widget="color",
             group="Light",
             tooltip="Color contributed by this light.",
         ),
-        "intensity": inspector_field(
+        "intensity": fields.value(
             1.0,
             minimum=0,
             group="Light",
             tooltip="Brightness multiplier; zero contributes no light.",
         ),
-        "falloff": inspector_field(
+        "falloff": fields.value(
             1.0,
             minimum=0.001,
             group="Light",
             tooltip="How quickly brightness decreases toward the light edge.",
         ),
-        "casts_shadows": inspector_field(
+        "casts_shadows": fields.value(
             False,
             group="Shadows",
             tooltip="Clip this light against matching Shadow Occluder 2D components.",
         ),
-        "shadow_mask": inspector_field(
+        "shadow_mask": fields.value(
             0xFFFFFFFF,
             widget="mask",
             group="Filtering",
@@ -130,7 +130,7 @@ class PointLight2D(Light2D):
     """Omnidirectional light centered on its owner's world position."""
 
     __inspector_fields__ = {
-        "radius": inspector_field(
+        "radius": fields.value(
             256.0,
             minimum=0.001,
             group="Light",
@@ -180,20 +180,20 @@ class SpotLight2D(Light2D):
     """Cone light aimed along its owner's positive local x-axis."""
 
     __inspector_fields__ = {
-        "range": inspector_field(
+        "range": fields.value(
             256.0,
             minimum=0.001,
             group="Light",
             tooltip="Maximum spotlight range in world pixels.",
         ),
-        "angle": inspector_field(
+        "angle": fields.value(
             50.0,
             minimum=0.001,
             maximum=360,
             group="Cone",
             tooltip="Outer cone angle in degrees.",
         ),
-        "inner_angle": inspector_field(
+        "inner_angle": fields.value(
             40.0,
             minimum=0,
             maximum=360,
@@ -257,12 +257,12 @@ class ShadowOccluder2D(Component):
     """Explicit local polygon whose world-space edges block shadowed lights."""
 
     __inspector_fields__ = {
-        "points": inspector_field(
+        "points": fields.value(
             [list(point) for point in DEFAULT_OCCLUDER_POINTS],
             group="Shape",
             tooltip="Closed polygon vertices in local coordinates.",
         ),
-        "occlusion_mask": inspector_field(
+        "occlusion_mask": fields.value(
             0xFFFFFFFF,
             widget="mask",
             group="Filtering",

@@ -248,13 +248,17 @@ from g import Button, UIScript
 
 class PauseMenu(UIScript):
     def on_load(self) -> None:
-        resume = self.require_widget("resume", Button)
+        resume = self.require_widget_by_name("Resume", Button)
         resume.on_click = self.game.gui.close_menu
 ```
 
 `UIScript` receives view load, enter, shown, pause, resume, exit, and unload
 callbacks. Project scripts registered with `scene_ui_script` are serialized
 and can be attached to a UI View in the editor.
+
+Use `get_widget_by_name()` and `require_widget_by_name()` for readable
+editor-authored names. Use `get_widget_by_id()` and
+`require_widget_by_id()` when a stable widget ID is required.
 
 Use `UIElementScript` when behavior or drawing belongs to one GUI element.
 Its `draw()` callback receives a `UIDraw` command canvas. Positions are local

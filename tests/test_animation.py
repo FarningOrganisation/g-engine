@@ -2,6 +2,7 @@ import unittest
 from unittest.mock import Mock
 
 from g import (
+    AnimationHandle,
     BehaviourRunner,
     BehaviourStatus,
     CircleRenderer,
@@ -11,7 +12,9 @@ from g import (
     TextRenderer,
     Vec2,
     Wait,
+    animate_parallel,
     animate_together,
+    animation_sequence,
     create_rect,
 )
 from g.nodes import GameObject
@@ -79,6 +82,7 @@ class AnimationTests(unittest.TestCase):
             .to(1, x=100)
             .start(on_complete=on_complete)
         )
+        self.assertIsInstance(handle, AnimationHandle)
         self.assertTrue(self.obj.is_animating)
 
         self.game._update(0.25)
@@ -198,6 +202,80 @@ class AnimationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "same game object"):
             self.obj.animate().parallel(other.animate().to(1, x=10))
 
+    def test_animate_parallel_combines_different_object_timelines(self) -> None:
+        other = self.game.add(GameObject())
+        handle = animate_parallel(
+            self.obj.animate().to(1, x=100),
+            other.animate().to(0.5, y=40),
+        ).start()
+        self.assertIsInstance(handle, AnimationHandle)
+
+        self.game._update(0.5)
+        self.assertEqual(self.obj.x, 50)
+        self.assertEqual(other.y, 40)
+        self.assertTrue(handle.running)
+
+        self.game._update(0.5)
+        self.assertTrue(handle.completed)
+        self.assertEqual(self.obj.x, 100)
+
+    def test_animation_sequence_orders_different_object_timelines(self) -> None:
+        other = self.game.add(GameObject())
+        handle = animation_sequence(
+            self.obj.animate().to(0.5, x=100),
+            other.animate().to(0.5, y=40),
+        ).start()
+
+        self.game._update(0.5)
+        self.assertEqual(self.obj.x, 100)
+        self.assertEqual(other.y, 0)
+        self.assertTrue(handle.running)
+
+        self.game._update(0.5)
+        self.assertEqual(other.y, 40)
+        self.assertTrue(handle.completed)
+
+    def test_animation_sequence_supports_parallel_stages_and_controls(self) -> None:
+        other = self.game.add(GameObject())
+        completed = Mock()
+        handle = (
+            animation_sequence()
+            .parallel(
+                self.obj.animate().to(1, x=100),
+                other.animate().to(1, y=40),
+            )
+            .then(self.obj.animate().to(1, x=0))
+            .start(on_complete=completed)
+        )
+
+        self.game._update(0.25)
+        handle.pause()
+        self.game._update(0.5)
+        self.assertEqual((self.obj.x, other.y), (25, 10))
+        handle.resume()
+        self.game._update(0.75)
+        self.assertEqual((self.obj.x, other.y), (100, 40))
+        self.game._update(1)
+        self.assertTrue(handle.completed)
+        self.assertEqual(self.obj.x, 0)
+        completed.assert_called_once_with((self.obj, other))
+
+        handle.restart()
+        self.assertTrue(handle.running)
+        handle.cancel()
+        self.assertTrue(handle.cancelled)
+        self.assertFalse(self.obj.is_animating)
+        self.assertFalse(other.is_animating)
+
+    def test_animation_composition_validates_stages(self) -> None:
+        with self.assertRaisesRegex(ValueError, "at least one stage"):
+            animation_sequence().start()
+        with self.assertRaisesRegex(ValueError, "unique game objects"):
+            animate_parallel(
+                self.obj.animate().to(1, x=10),
+                self.obj.animate().to(1, y=10),
+            )
+
     def test_animate_together_updates_multiple_objects(self) -> None:
         other = self.game.add(
             create_rect(20, 0, 10, 10, (255, 255, 255))
@@ -207,6 +285,7 @@ class AnimationTests(unittest.TestCase):
             1,
             opacity=0,
         ).start()
+        self.assertIsInstance(handle, AnimationHandle)
 
         self.assertTrue(self.obj.is_animating)
         self.assertTrue(other.is_animating)

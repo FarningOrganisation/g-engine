@@ -1,0 +1,29 @@
+{
+  "format": "g.data_asset_type",
+  "version": 1,
+  "id": "game.Item",
+  "name": "Item",
+  "fields": [
+    {
+      "type": "string",
+      "default": "",
+      "name": "name",
+      "label": "The name of the item"
+    },
+    {
+      "type": "asset",
+      "default": {
+        "$asset": ""
+      },
+      "name": "image",
+      "label": "The image of the item",
+      "asset_kind": "image"
+    },
+    {
+      "type": "string",
+      "default": "",
+      "name": "effect",
+      "label": "Effect applied when collected"
+    }
+  ]
+}

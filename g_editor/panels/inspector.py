@@ -22,7 +22,7 @@ from g.data_assets import (
 )
 from g.math import Vec2
 from g.resources import AssetPath
-from g.inspector import InspectorField, inspector_fields
+from g.fields import InspectorField, inspector_fields
 from g.persistence import JsonValue, SceneFormatError, scene_types
 from g.particles import PARTICLE_PRESETS
 from imgui_bundle import icons_fontawesome_6, imgui
@@ -262,20 +262,24 @@ class InspectorPanel(EditorPanel):
         ).draw(asset_type.type_id)
         type_id = identifier_result.value
         changed = changed or identifier_result.changed
+        imgui.same_line()
+        if icon_button(
+            icons_fontawesome_6.ICON_FA_COPY,
+            f"copy-data-type-id-{path}",
+            "Copy identifier for use in scripts",
+        ):
+            self.window.set_clipboard_text(type_id)
+            self.state.status = f"Copied Data Asset Type identifier {type_id}"
         fields = list(asset_type.fields)
         imgui.separator_text("Fields")
         remove_index: int | None = None
         for index, field in enumerate(fields):
-            opened = imgui.collapsing_header(
-                f"{field.display_name}##data-type-field-{path}-{index}",
-                _flag(imgui.TreeNodeFlags_.default_open),
+            opened, remove = self._draw_data_asset_field_header(
+                path,
+                index,
+                field,
             )
-            imgui.same_line()
-            if icon_button(
-                icons_fontawesome_6.ICON_FA_TRASH,
-                f"remove-data-field-{path}-{index}",
-                "Remove field",
-            ):
+            if remove:
                 remove_index = index
             if not opened:
                 continue
@@ -318,6 +322,46 @@ class InspectorPanel(EditorPanel):
             return
         self.state.error = None
         self.state.status = f"Updated Data Asset Type {updated_type.name}"
+
+    def _draw_data_asset_field_header(
+        self,
+        path: Path,
+        index: int,
+        field: DataAssetField,
+    ) -> tuple[bool, bool]:
+        opened = False
+        remove = False
+        flags = _flag(imgui.TableFlags_.sizing_stretch_prop)
+        if imgui.begin_table(
+            f"##data-type-field-header-{path}-{index}",
+            2,
+            flags,
+        ):
+            try:
+                imgui.table_setup_column("Field")
+                imgui.table_setup_column(
+                    "Action",
+                    _flag(imgui.TableColumnFlags_.width_fixed),
+                    30.0,
+                )
+                imgui.table_next_row()
+                imgui.table_set_column_index(0)
+                opened = imgui.collapsing_header(
+                    (
+                        f"{field.display_name}"
+                        f"##data-type-field-{path}-{index}"
+                    ),
+                    _flag(imgui.TreeNodeFlags_.default_open),
+                )
+                imgui.table_set_column_index(1)
+                remove = icon_button(
+                    icons_fontawesome_6.ICON_FA_TRASH,
+                    f"remove-data-field-{path}-{index}",
+                    "Remove field",
+                )
+            finally:
+                imgui.end_table()
+        return opened, remove
 
     def _draw_data_field_schema(
         self,
@@ -3843,13 +3887,29 @@ class InspectorPanel(EditorPanel):
                 if name in hidden_geometry:
                     continue
             field = metadata.get(name)
+            field_label = (
+                field.label
+                if field is not None and field.label
+                else _component_field_label(name)
+            )
+            if field is not None and field.required:
+                field_label += " *"
+            required_missing = (
+                field is not None
+                and field.is_required_value_missing(value)
+            )
             if field is not None and field.widget == "font":
                 self._draw_asset_reference_field(
-                    field.label or _component_field_label(name),
+                    field_label,
                     value if isinstance(value, str) else "",
                     f"font:{index}",
                     kind="font",
                 )
+                if required_missing:
+                    imgui.text_colored(
+                        imgui.ImVec4(1.0, 0.35, 0.3, 1.0),
+                        "Required field is not assigned",
+                    )
                 continue
             if field is not None and (
                 (image_editor and field.widget == "image")
@@ -3871,7 +3931,6 @@ class InspectorPanel(EditorPanel):
             choices = field.choices if field is not None else ()
             if is_collider and name == "shape":
                 choices = choices or COLLIDER_SHAPES
-            field_label = field.label if field is not None and field.label else _component_field_label(name)
             imgui.begin_group()
             if choices:
                 selected = (
@@ -3900,6 +3959,11 @@ class InspectorPanel(EditorPanel):
                     optional_color_default=optional_color_default,
                     can_disable_color=can_disable_color,
                     field=field,
+                )
+            if required_missing:
+                imgui.text_colored(
+                    imgui.ImVec4(1.0, 0.35, 0.3, 1.0),
+                    "Required field is not assigned",
                 )
             imgui.end_group()
             if field is not None and field.tooltip and imgui.is_item_hovered():
@@ -4048,6 +4112,12 @@ class InspectorPanel(EditorPanel):
         can_disable_color: bool = True,
         field: InspectorField | None = None,
     ) -> tuple[bool, JsonValue]:
+        if field is not None and field.reference_kind is not None:
+            return self._scene_reference_widget(
+                label,
+                value,
+                field,
+            )
         asset_path: str | None = None
         encoded_asset = (
             isinstance(value, dict)
@@ -4076,7 +4146,19 @@ class InspectorPanel(EditorPanel):
                 label,
                 asset_path,
                 field_id,
-                kind="data_asset" if encoded_data_asset else "asset",
+                kind=(
+                    f"data_asset:{field.data_asset_type}"
+                    if (
+                        encoded_data_asset
+                        and field is not None
+                        and field.data_asset_type is not None
+                    )
+                    else "data_asset"
+                    if encoded_data_asset
+                    else field.asset_kind
+                    if field is not None and field.asset_kind is not None
+                    else "asset"
+                ),
             )
             selected = self._pending_asset_values.pop(field_id, None)
             if selected is None:
@@ -4183,6 +4265,92 @@ class InspectorPanel(EditorPanel):
             self.state.error = f"{label.split('##', 1)[0]}: {error}"
             return False, value
         return True, parsed
+
+    def _scene_reference_widget(
+        self,
+        label: str,
+        value: JsonValue,
+        field: InspectorField,
+    ) -> tuple[bool, JsonValue]:
+        current = (
+            value["$object"]
+            if (
+                isinstance(value, dict)
+                and set(value) == {"$object"}
+                and isinstance(value["$object"], str)
+            )
+            else None
+        )
+        required_component: str | None = None
+        valid_script_type = True
+        if field.reference_kind == "script":
+            assert field.script_type is not None
+            try:
+                required_component = scene_types.component_name_for_type(
+                    field.script_type,
+                )
+            except SceneFormatError as error:
+                self.state.error = str(error)
+                valid_script_type = False
+        candidates = [
+            record
+            for record in self.state.records
+            if (
+                valid_script_type
+                and (
+                    required_component is None
+                    or any(
+                        isinstance(component, dict)
+                        and component.get("type") == required_component
+                        for component in record.get("components", [])
+                    )
+                )
+            )
+        ]
+        selected = next(
+            (
+                record
+                for record in candidates
+                if record.get("id") == current
+            ),
+            None,
+        )
+        preview = (
+            str(selected.get("name") or selected.get("id"))
+            if selected is not None
+            else "None"
+        )
+        changed = False
+        result: JsonValue = value
+        if imgui.begin_combo(label, preview):
+            try:
+                if not field.required:
+                    clicked, _ = imgui.selectable(
+                        "None",
+                        current is None,
+                    )
+                    if clicked:
+                        changed = current is not None
+                        result = None
+                for record in candidates:
+                    identifier = record.get("id")
+                    if not isinstance(identifier, str):
+                        continue
+                    name = str(
+                        record.get("name")
+                        or record.get("type")
+                        or "Object"
+                    )
+                    clicked, _ = imgui.selectable(
+                        f"{name}##{identifier}",
+                        current == identifier,
+                    )
+                    if clicked:
+                        changed = current != identifier
+                        result = {"$object": identifier}
+            finally:
+                imgui.end_combo()
+        return changed, result
 
     def _json_properties_widget(
         self,

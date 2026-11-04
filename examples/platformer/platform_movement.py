@@ -3,7 +3,7 @@
 from math import isfinite
 from collections.abc import Mapping
 
-from g import BodyType, CollisionContact, PhysicsBody, Script, inspector_field, requires_components, scene_component, PlatformerMotor
+from g import BodyType, CollisionContact, PhysicsBody, PlatformerMotor, Script, fields, requires_components, scene_component
 
 
 @requires_components(PhysicsBody)
@@ -12,11 +12,11 @@ class PlatformMovement(Script):
     """Move right from the starting position, then return, at a fixed speed."""
     trigger_on_player_touch: bool = False
 
-    distance: float = inspector_field(
+    distance: float = fields.value(
         100.0, minimum=0,
         tooltip="Horizontal travel from the starting position, in world pixels.",
     )
-    velocity: float = inspector_field(
+    velocity: float = fields.value(
         60.0, minimum=0,
         tooltip="Travel speed in pixels per second. Zero pauses movement.",
     )

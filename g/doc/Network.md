@@ -4,7 +4,8 @@
 
 The first server-authoritative vertical slice is implemented:
 
-- `NetworkedGameObject`, `NetworkClient`, `game.network`, and `network_field`;
+- `NetworkedGameObject`, `NetworkClient`, `game.network`, and
+  `fields.networked`;
 - project/editor configuration and a bounded WebSocket transport;
 - scene-authored object identity, ownership, automatic transform/physics state,
   custom runtime fields, owner input, disconnect cleanup, and remote smoothing;
@@ -257,23 +258,21 @@ animation, and component state. Custom scripts declare only additional runtime
 gameplay state whose meaning the engine cannot infer:
 
 ```python
-from g import Script, inspector_field
+from g import Script, fields
 
 
 class PlayerStats(Script):
     network_role = "server"
 
-    health: int = inspector_field(
-        100, minimum=0, maximum=100, networked=True,
+    health: int = fields.networked(
+        100, minimum=0, maximum=100,
     )
-    score: int = inspector_field(0, minimum=0, networked=True)
+    score: int = fields.networked(0, minimum=0)
 ```
 
-Extend the existing inspector-field metadata rather than introduce a separate
-persistence/editor schema. `network_field(...)` may exist as a concise alias
-for `inspector_field(..., networked=True)` and may support `inspector=False`
-for state that should not be author-editable. Authored defaults are persisted;
-live replication state is not written into ordinary scene saves.
+Networked declarations extend the same field metadata used by persistence and
+the editor rather than introducing a separate schema. Authored defaults are
+persisted; live replication state is not written into ordinary scene saves.
 
 Ordinary inspector fields are automatically included as authored spawn
 configuration beneath a marked object, but changes to them are not continuously

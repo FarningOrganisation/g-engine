@@ -223,17 +223,17 @@ class BuiltinScriptTests(unittest.TestCase):
             try:
                 for category, label in (("Characters", "Hero"), ("Enemies", "Enemy Behavior")):
                     source.write_text(
-                        "from g import Script, scene_component, inspector_field\n"
+                        "from g import Script, fields, scene_component\n"
                         f"@scene_component('{module}.Behavior', category={category!r}, "
                         f"display_name={label!r})\n"
                         "class Behavior(Script):\n"
-                        f"    speed: float = inspector_field(100.0, label={label!r}, tooltip={category!r})\n",
+                        f"    speed: float = fields.value(100.0, label={label!r}, tooltip={category!r})\n",
                         encoding="utf-8",
                     )
                     project.import_scripts()
                     self.assertEqual(_component_group(f"{module}.Behavior"), category)
                     self.assertEqual(_component_label(f"{module}.Behavior"), label)
-                    from g.inspector import inspector_fields
+                    from g.fields import inspector_fields
                     fields = inspector_fields(scene_types.component_type_for_name(f"{module}.Behavior"))
                     self.assertEqual(fields["speed"].label, label)
                     self.assertEqual(fields["speed"].tooltip, category)

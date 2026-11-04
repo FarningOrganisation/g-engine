@@ -21,6 +21,20 @@ from g.geometry import dashed_line_segments, validate_dash_pattern
 
 
 class PrimitiveTests(unittest.TestCase):
+    def test_resized_rectangle_stays_centered_at_its_world_position(self) -> None:
+        obj = create_rect(20, 30, 24, 4)
+        renderer = obj.require_component(RectRenderer)
+        renderer.width = 12
+        renderer.height = 6
+        obj.scale = (2, 3)
+        renderer.sync()
+
+        for drawable in renderer.drawables:
+            self.assertEqual(drawable.position, (20, 30))
+            self.assertEqual((drawable.width, drawable.height), (24, 18))
+            self.assertEqual(drawable.anchor_position, (12, 9))
+        self.assertEqual(renderer.world_bounds(), (6.5, 19.5, 33.5, 40.5))
+
     def test_dashed_line_geometry_clips_final_dash(self) -> None:
         self.assertEqual(
             dashed_line_segments((0, 0), (25, 0), (5, 3)),

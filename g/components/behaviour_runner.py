@@ -1,7 +1,19 @@
 from __future__ import annotations
 
+from collections.abc import Callable
+from typing import TYPE_CHECKING
+
 from .base import Component
-from ..behaviours import AnimationHandle, Behaviour, BehaviourStatus
+from ..behaviours import (
+    AnimationHandle,
+    Behaviour,
+    BehaviourStatus,
+    ObjectAnimationHandle,
+)
+
+if TYPE_CHECKING:
+    from ..nodes import GameObject
+
 
 class BehaviourRunner(Component):
     """Execute one behavior and expose its running, paused, and result state.
@@ -14,7 +26,8 @@ class BehaviourRunner(Component):
         """Create a runner with an optional behavior to execute."""
         super().__init__()
         self._behaviour: Behaviour | None = None
-        self._animation: AnimationHandle | None = None
+        self._animation: ObjectAnimationHandle | None = None
+        self._last_scene_update = -1
         self.status: BehaviourStatus | None = None
         self.paused = False
         if behaviour is not None:
@@ -48,6 +61,8 @@ class BehaviourRunner(Component):
 
     def update(self, delta_time: float) -> None:
         """Advance the active behavior and update its animation handle."""
+        if self.owner is not None and self.owner.scene is not None:
+            self._last_scene_update = self.owner.scene._update_generation
         if (
             self.owner is None
             or self._behaviour is None
@@ -86,7 +101,7 @@ class BehaviourRunner(Component):
             loop: Restart the behavior after each successful run.
             on_complete: Optional callback invoked after a non-looping success.
         """
-        handle = AnimationHandle(
+        handle = ObjectAnimationHandle(
             self,
             behaviour,
             loop=loop,
@@ -130,7 +145,7 @@ class BehaviourRunner(Component):
             if self._animation is not None:
                 self._animation._paused = False
 
-    def _activate_handle(self, handle: AnimationHandle) -> None:
+    def _activate_handle(self, handle: ObjectAnimationHandle) -> None:
         self.cancel()
         self._animation = handle
         self._behaviour = handle._behaviour
@@ -140,17 +155,17 @@ class BehaviourRunner(Component):
         handle._status = BehaviourStatus.RUNNING
         handle._paused = False
 
-    def _pause_handle(self, handle: AnimationHandle) -> None:
+    def _pause_handle(self, handle: ObjectAnimationHandle) -> None:
         if self._animation is handle:
             self.pause()
 
-    def _resume_handle(self, handle: AnimationHandle) -> None:
+    def _resume_handle(self, handle: ObjectAnimationHandle) -> None:
         if self._animation is handle:
             self.resume()
 
-    def _cancel_handle(self, handle: AnimationHandle) -> None:
+    def _cancel_handle(self, handle: ObjectAnimationHandle) -> None:
         if self._animation is handle:
             self.cancel()
 
-    def _restart_handle(self, handle: AnimationHandle) -> None:
+    def _restart_handle(self, handle: ObjectAnimationHandle) -> None:
         self._activate_handle(handle)

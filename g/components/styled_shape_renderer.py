@@ -8,20 +8,20 @@ import pyglet
 from .renderer import Drawable, Renderer
 from .shape_style import ShapeStyle
 from ..resources import Color
-from ..inspector import inspector_field
+from .. import fields
 
 class StyledShapeRenderer(Renderer, ABC):
     """Base class for filled and outlined geometric renderers."""
     __inspector_fields__ = {
-        "fill": inspector_field(
+        "fill": fields.value(
             [255, 255, 255, 255], widget="color", optional_color=(255, 255, 255, 255),
             counterpart="outline", tooltip="Shape fill color. Disable to render only the outline.",
         ),
-        "outline": inspector_field(
+        "outline": fields.value(
             None, widget="color", optional_color=(0, 0, 0, 255),
             counterpart="fill", tooltip="Shape outline color. Enable to draw a border.",
         ),
-        "outline_thickness": inspector_field(1.0, minimum=0.001, tooltip="Outline width in pixels."),
+        "outline_thickness": fields.value(1.0, minimum=0.001, tooltip="Outline width in pixels."),
     }
     def __init__(
         self,

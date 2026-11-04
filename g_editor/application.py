@@ -43,6 +43,7 @@ from g.components import (
     describe_component_requirement,
     missing_component_requirements,
 )
+from g.data_assets import DataAssetType
 from g.export import ExportError, ExportResult, export_project
 from g.project import (
     ProjectConfig,
@@ -179,7 +180,6 @@ _SCRIPT_CHECK_INTERVAL = 0.5
 _ASSET_CHECK_INTERVAL = 1.0
 _MAX_LISTED_REFERENCES = 12
 _ERROR_TEXT_COLOR = (1.0, 0.35, 0.3, 1.0)
-_STDOUT_TEXT_COLOR = (1.0, 1.0, 1.0, 1.0)
 _CONSOLE_LOCATION_PATTERN = re.compile(
     r"^(Raised at|Script entry): (.+):(\d+) in (.+)$"
 )
@@ -230,6 +230,8 @@ def _script_error_summary(
                 visit(child)
         locations: list[_ScriptErrorLocation] = []
         for frame in traceback.extract_tb(current.__traceback__):
+            if frame.filename.startswith("<"):
+                continue
             path = Path(frame.filename).expanduser().resolve()
             try:
                 path.relative_to(root)
@@ -731,10 +733,27 @@ class EnginePreview:
         if self.game is None:
             return
         if self.mode == "play":
-            self._simulation_clock.advance(
-                max(delta_time, 0),
-                self.game._update,
-            )
+            try:
+                self._simulation_clock.advance(
+                    max(delta_time, 0),
+                    self.game._update,
+                )
+            except Exception as error:
+                message = f"{type(error).__name__}: {error}"
+                print(
+                    f"Scene preview runtime failed: {message}",
+                    file=sys.stderr,
+                )
+                _print_script_error_summary(
+                    error,
+                    self.state.asset_root,
+                )
+                traceback.print_exc()
+                self.set_mode("edit")
+                self.state.error = message
+                self.state.status = (
+                    "Play stopped after a runtime error; see Console"
+                )
 
     def render(self, window: _RenderWindow) -> None:
         if self.game is None:
@@ -1412,6 +1431,13 @@ class ImGuiEditor(
             else EditorPreferences(theme="dark")
         )
         self._theme_preference = self._preferences.theme
+        self._asset_browser_mode = (
+            self._preferences.asset_browser_mode
+        )
+        self._asset_browser_directory = self.state.asset_root
+        self._asset_browser_back: list[Path] = []
+        self._asset_search = ""
+        self._asset_search_focus_pending = False
         self._theme = resolve_theme(self._theme_preference)
         configure_style(self._theme)
         io = imgui.get_io()
@@ -1546,6 +1572,10 @@ class ImGuiEditor(
         self._popup_to_open: str | None = None
         self._new_data_asset_type_name = "DataAsset"
         self._new_data_asset_type_focus_pending = False
+        self._new_asset_kind: str | None = None
+        self._new_asset_name = ""
+        self._new_asset_focus_pending = False
+        self._new_asset_data_type: DataAssetType | None = None
         self._new_script_name = "Player"
         self._new_script_template = 0
         self._new_script_focus_pending = False
@@ -1598,6 +1628,10 @@ class ImGuiEditor(
         self._initialize_particles_panel()
         self._asset_picker: _AssetPickerTarget | None = None
         self._asset_picker_keep_alive = False
+        self._asset_picker_directory = self.state.asset_root
+        self._asset_picker_back: list[Path] = []
+        self._asset_picker_search = ""
+        self._asset_picker_candidate: Path | None = None
         self._asset_field_button_rects: dict[
             str,
             tuple[float, float, float, float],
@@ -2648,6 +2682,7 @@ class ImGuiEditor(
                 and layer.get("type", "object") == "object"
             ):
                 identifier = self.preview.pick(local_x, local_y)
+            self._activate_scene_inspector()
             if identifier is not None:
                 self.state.select(identifier)
             else:
@@ -4191,6 +4226,7 @@ class ImGuiEditor(
                 if isinstance(layer_identifier, str)
                 else None
             )
+            self._activate_scene_inspector()
             if identifier is not None:
                 self.state.select(
                     identifier,
@@ -4229,6 +4265,7 @@ class ImGuiEditor(
             io = imgui.get_io()
             command = io.key_super or io.key_ctrl
             identifier = self.preview.pick(local_x, local_y)
+            self._activate_scene_inspector()
             if identifier is not None:
                 self.state.select(
                     identifier,
@@ -4388,26 +4425,19 @@ class ImGuiEditor(
                     entries = self._console_buffer.entries()
                     if entries:
                         for text, error in entries:
-                            imgui.push_style_color(
-                                imgui.Col_.text,
-                                imgui.ImVec4(*(
-                                    _ERROR_TEXT_COLOR if error else _STDOUT_TEXT_COLOR
-                                )),
-                            )
+                            if error:
+                                imgui.push_style_color(
+                                    imgui.Col_.text,
+                                    imgui.ImVec4(*_ERROR_TEXT_COLOR),
+                                )
                             for line in text.splitlines(keepends=True):
                                 display = line.rstrip("\r\n")
                                 location = _CONSOLE_LOCATION_PATTERN.match(
                                     display
                                 )
+                                imgui.text_wrapped(display)
                                 if location is not None:
-                                    clicked, _ = imgui.selectable(
-                                        display
-                                        + "##console-location-"
-                                        + location.group(2)
-                                        + ":"
-                                        + location.group(3),
-                                    )
-                                    if clicked:
+                                    if imgui.is_item_clicked():
                                         self._open_console_location(
                                             location.group(2),
                                             int(location.group(3)),
@@ -4416,11 +4446,10 @@ class ImGuiEditor(
                                         imgui.set_tooltip(
                                             "Open this line in VS Code"
                                         )
-                                else:
-                                    imgui.text_unformatted(display)
                                 if not line.endswith(("\n", "\r")):
                                     imgui.same_line(0, 0)
-                            imgui.pop_style_color()
+                            if error:
+                                imgui.pop_style_color()
                         if self._console_auto_scroll:
                             imgui.set_scroll_here_y(1.0)
                     else:
@@ -4689,6 +4718,8 @@ class ImGuiEditor(
         if self._popup_to_open is not None:
             imgui.open_popup(self._popup_to_open)
             self._popup_to_open = None
+        self._draw_asset_picker_modal()
+        self._draw_create_asset_modal()
         self._draw_create_data_asset_type_modal()
         opened, _ = imgui.begin_popup_modal(
             "Convert Tiles to GameObject", None,
@@ -5547,6 +5578,13 @@ class ImGuiEditor(
             self._shift_pick_held = True
             return
         command = modifiers & (key.MOD_COMMAND | key.MOD_CTRL)
+        if (
+            command
+            and symbol == key.F
+            and self._shortcut_context == "assets"
+        ):
+            self._asset_search_focus_pending = True
+            return
         if (
             self._viewport_tool != "transform"
             and self.preview.mode == "edit"

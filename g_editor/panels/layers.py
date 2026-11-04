@@ -849,6 +849,7 @@ class LayersPanel(EditorPanel):
         identifier: str,
         ordered_ids: list[str],
     ) -> None:
+        self._activate_scene_inspector()
         self._shortcut_context = "hierarchy"
         io = imgui.get_io()
         command = io.key_super or io.key_ctrl
@@ -903,6 +904,7 @@ class LayersPanel(EditorPanel):
             self.state.select_range(identifier, ordered_ids)
         else:
             self.state.select(identifier)
+        self._activate_scene_inspector()
         self._shortcut_context = "hierarchy"
         self._hierarchy_keyboard_selection = identifier
         self.preview.reveal_object_if_outside_viewport(

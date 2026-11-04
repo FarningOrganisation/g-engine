@@ -12,7 +12,7 @@ from pyglet.sprite import SpriteGroup
 from .renderer import Renderer, set_vertex_attribute_region
 from .renderer_utils import _bounds_from_points
 from .renderer_utils import _transform_point
-from ..inspector import inspector_field
+from .. import fields
 from ..resources import Color, Image, clamp_texture_edges, source_of
 from ..runtime import NullDrawable, presentation_enabled
 
@@ -40,7 +40,7 @@ class TrailRenderer(Renderer):
     """
 
     __inspector_fields__ = {
-        "image": inspector_field(
+        "image": fields.value(
             None,
             widget="image",
             tooltip=(
@@ -48,39 +48,39 @@ class TrailRenderer(Renderer):
                 "Empty uses a solid color strip."
             ),
         ),
-        "emitting": inspector_field(
+        "emitting": fields.value(
             True,
             tooltip="Add trail segments while the owner moves.",
         ),
-        "offset": inspector_field(
+        "offset": fields.value(
             [0.0, 0.0],
             tooltip="Trail source position in owner-local coordinates.",
         ),
-        "width": inspector_field(
+        "width": fields.value(
             5.0,
             minimum=0.001,
             tooltip="Trail width in world pixels.",
         ),
-        "minimum_distance": inspector_field(
+        "minimum_distance": fields.value(
             3.0,
             minimum=0.001,
             tooltip="Minimum movement before adding a segment.",
         ),
-        "lifetime": inspector_field(
+        "lifetime": fields.value(
             12.0,
             minimum=0.001,
             tooltip="Seconds before a segment disappears.",
         ),
-        "color": inspector_field(
+        "color": fields.value(
             [40, 40, 40, 180],
             widget="color",
             tooltip="Trail color and starting opacity.",
         ),
-        "fade": inspector_field(
+        "fade": fields.value(
             True,
             tooltip="Fade segments over their lifetime.",
         ),
-        "max_segments": inspector_field(
+        "max_segments": fields.value(
             2_000,
             minimum=1,
             maximum=20_000,

@@ -9,10 +9,10 @@ from g import (
     scene_ui_element_script,
 )
 
-from player import Player
+from scripts.player import Player
 
 
-@scene_ui_element_script("h_u_d_health.HUDHealth")
+@scene_ui_element_script("scripts.hud_health.HUDHealth")
 class HUDHealth(UIElementScript):
     """Draw the player's health as full, half, and empty hearts."""
 
@@ -24,15 +24,15 @@ class HUDHealth(UIElementScript):
             "player"
         ).require_component(Player)
         self._full = self.resources.load_image(
-            "heart_full.png",
+            "sprites/heart_full.png",
             filtering=TextureFilter.NEAREST,
         )
         self._half = self.resources.load_image(
-            "heart_half.png",
+            "sprites/heart_half.png",
             filtering=TextureFilter.NEAREST,
         )
         self._empty = self.resources.load_image(
-            "heart_empty.png",
+            "sprites/heart_empty.png",
             filtering=TextureFilter.NEAREST,
         )
 

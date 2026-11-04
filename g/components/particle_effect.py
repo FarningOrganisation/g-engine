@@ -11,7 +11,7 @@ from pyglet.sprite import SpriteGroup
 
 from .renderer import Renderer, set_vertex_attribute_region
 from .renderer_utils import _bounds_from_points
-from ..inspector import inspector_field
+from .. import fields
 from ..particles import (
     ParticleEffectDefinition,
     ParticlePlayer,
@@ -59,21 +59,21 @@ class ParticleEffect(Renderer):
         player: Runtime particle playback controller.
     """
     __inspector_fields__ = {
-        "effect": inspector_field(
+        "effect": fields.value(
             "",
             widget="particle",
             tooltip="Particle effect asset edited in the Particles panel.",
         ),
-        "autoplay": inspector_field(
+        "autoplay": fields.value(
             True,
             tooltip="Start the effect when its component becomes ready.",
         ),
-        "simulation_space": inspector_field(
+        "simulation_space": fields.value(
             "world",
             choices=("world", "local"),
             tooltip="Keep emitted particles in world space or attached to the owner.",
         ),
-        "seed": inspector_field(
+        "seed": fields.value(
             0,
             tooltip="Deterministic random seed used for playback.",
         ),

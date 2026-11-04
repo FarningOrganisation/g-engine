@@ -6,7 +6,7 @@ from math import isfinite
 from typing import Sequence
 
 from ..curves import CatmullRomSpline, Point
-from ..inspector import inspector_field
+from .. import fields
 from .base import Component
 from .renderer_utils import _transform_point
 
@@ -25,17 +25,17 @@ class Spline(Component):
     DEFAULT_POINTS: tuple[Point, ...] = ((-64.0, 0.0), (0.0, 64.0), (64.0, 0.0))
 
     __inspector_fields__ = {
-        "points": inspector_field(
+        "points": fields.value(
             [list(point) for point in DEFAULT_POINTS],
             tooltip="Spline control points in local coordinates.",
             group="Movement",
         ),
-        "closed": inspector_field(
+        "closed": fields.value(
             False,
             tooltip="Connect the final control point back to the first.",
             group="Movement",
         ),
-        "tolerance": inspector_field(
+        "tolerance": fields.value(
             0.5,
             minimum=0.000001,
             tooltip="Maximum adaptive arc-table flatness error.",

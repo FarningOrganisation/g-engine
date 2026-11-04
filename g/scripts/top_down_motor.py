@@ -10,7 +10,7 @@ from ..components import (
     requires_components,
 )
 from ..physics import BodyType, PhysicsBody
-from ..inspector import inspector_field
+from .. import fields
 
 if TYPE_CHECKING:
     from ..math import Vec2
@@ -24,9 +24,9 @@ class TopDownMotor(Script):
 
     A PhysicsBody is added automatically when needed; a Collider is required.
     """
-    speed: float = inspector_field(200.0, minimum=0, tooltip="Maximum movement speed in pixels per second.")
-    acceleration: float = inspector_field(1200.0, minimum=0.001, tooltip="Movement speed gained per second.")
-    deceleration: float = inspector_field(1600.0, minimum=0.001, tooltip="Movement speed lost per second with no input.")
+    speed: float = fields.value(200.0, minimum=0, tooltip="Maximum movement speed in pixels per second.")
+    acceleration: float = fields.value(1200.0, minimum=0.001, tooltip="Movement speed gained per second.")
+    deceleration: float = fields.value(1600.0, minimum=0.001, tooltip="Movement speed lost per second with no input.")
 
     def __init__(
         self,

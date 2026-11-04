@@ -207,7 +207,7 @@ class PersistenceTests(unittest.TestCase):
             asset_root=".",
         )
 
-        restored_label = restored.gui.default.require_widget(
+        restored_label = restored.gui.default.require_widget_by_id(
             "lives",
             Label,
         )

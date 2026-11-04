@@ -153,6 +153,61 @@ def rewrite_python_asset_references(
     )
 
 
+def rewrite_python_module_references(
+    asset_root: Path,
+    old_module: str,
+    new_module: str,
+) -> tuple[AssetReferenceRewrite, ...]:
+    """Rewrite absolute imports that refer to a moved project module."""
+    root = asset_root.resolve()
+    rewrites: list[AssetReferenceRewrite] = []
+    try:
+        for path in _python_files(root):
+            try:
+                before = path.read_bytes()
+                encoding, _ = tokenize.detect_encoding(
+                    BytesIO(before).readline
+                )
+                text = before.decode(encoding)
+                tree = ast.parse(text, filename=str(path))
+            except (OSError, SyntaxError, UnicodeDecodeError):
+                continue
+            replacements: list[tuple[int, int, str]] = []
+            for node in ast.walk(tree):
+                replacement = _renamed_import(
+                    node,
+                    old_module,
+                    new_module,
+                )
+                if replacement is None:
+                    continue
+                start, end = _node_text_range(text, node)
+                replacements.append((start, end, replacement))
+            if not replacements:
+                continue
+            updated = text
+            for start, end, replacement in sorted(
+                replacements,
+                reverse=True,
+            ):
+                updated = updated[:start] + replacement + updated[end:]
+            after = updated.encode(encoding)
+            _replace_bytes(path, after)
+            rewrites.append(
+                AssetReferenceRewrite(
+                    path,
+                    before,
+                    after,
+                    len(replacements),
+                )
+            )
+    except Exception:
+        for rewrite in reversed(rewrites):
+            _replace_bytes(rewrite.path, rewrite.before)
+        raise
+    return tuple(rewrites)
+
+
 def find_asset_references(
     asset_root: Path,
     target: Path,
@@ -314,11 +369,77 @@ def _bundle_path_literals(value: ast.AST) -> Iterator[ast.Constant]:
             yield from _bundle_path_literals(child)
 
 
+def _renamed_import(
+    node: ast.AST,
+    old_module: str,
+    new_module: str,
+) -> str | None:
+    if isinstance(node, ast.Import):
+        changed = False
+        aliases: list[str] = []
+        for alias in node.names:
+            renamed = _renamed_module_name(
+                alias.name,
+                old_module,
+                new_module,
+            )
+            changed |= renamed != alias.name
+            local_name = alias.asname
+            if (
+                local_name is None
+                and renamed != alias.name
+                and renamed.split(".")[0] != alias.name.split(".")[0]
+            ):
+                local_name = alias.name.split(".")[0]
+            aliases.append(
+                renamed
+                + (f" as {local_name}" if local_name is not None else "")
+            )
+        return f"import {', '.join(aliases)}" if changed else None
+    if (
+        isinstance(node, ast.ImportFrom)
+        and node.level == 0
+        and node.module is not None
+    ):
+        renamed = _renamed_module_name(
+            node.module,
+            old_module,
+            new_module,
+        )
+        if renamed == node.module:
+            return None
+        aliases = ", ".join(
+            alias.name
+            + (f" as {alias.asname}" if alias.asname is not None else "")
+            for alias in node.names
+        )
+        return f"from {renamed} import {aliases}"
+    return None
+
+
+def _renamed_module_name(
+    module: str,
+    old_module: str,
+    new_module: str,
+) -> str:
+    if module == old_module:
+        return new_module
+    prefix = f"{old_module}."
+    if module.startswith(prefix):
+        return f"{new_module}.{module[len(prefix):]}"
+    return module
+
+
 def _node_text_range(
     source: str,
-    node: ast.Constant,
+    node: ast.AST,
 ) -> tuple[int, int]:
-    if node.end_lineno is None or node.end_col_offset is None:
+    if (
+        not hasattr(node, "lineno")
+        or not hasattr(node, "col_offset")
+        or node.end_lineno is None
+        or node.end_col_offset is None
+    ):
         raise ValueError("Python asset literal has no source range")
     lines = source.splitlines(keepends=True)
     start_line = lines[node.lineno - 1]

@@ -3,7 +3,7 @@ from __future__ import annotations
 from math import exp, isfinite
 
 from ..components import Script
-from ..inspector import inspector_field
+from .. import fields
 
 
 class CameraFollow(Script):
@@ -14,12 +14,13 @@ class CameraFollow(Script):
         offset_y: Vertical world-space offset from the target.
         smoothing: Exponential response rate; zero moves directly to target.
     """
-    offset_x: float = inspector_field(0.0, tooltip="Horizontal camera offset in world pixels.")
-    offset_y: float = inspector_field(0.0, tooltip="Vertical camera offset in world pixels.")
-    smoothing: float = inspector_field(0.0, minimum=0, tooltip="Exponential response rate. Higher follows faster; zero follows immediately.")
-    zoom: float = inspector_field(1.0, minimum=0.1, maximum=100, tooltip="The zoom of the camera.")
+    offset_x: float = fields.value(0.0, tooltip="Horizontal camera offset in world pixels.")
+    offset_y: float = fields.value(0.0, tooltip="Vertical camera offset in world pixels.")
+    smoothing: float = fields.value(0.0, minimum=0, tooltip="Exponential response rate. Higher follows faster; zero follows immediately.")
+    zoom: float = fields.value(1.0, minimum=0.1, maximum=100, tooltip="The zoom of the camera.")
 
     def on_ready(self) -> None:
+        """Apply the configured zoom when the script becomes ready."""
         self.scene.camera.zoom = self.zoom
 
     def update(self, delta_time: float) -> None:

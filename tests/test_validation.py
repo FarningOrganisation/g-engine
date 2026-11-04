@@ -13,9 +13,12 @@ from g import (
     ProjectExportConfig,
     SceneDocument,
     SceneFormatError,
+    Script,
+    fields,
     scene_types,
     validate_project,
 )
+from g_editor.state import EditorState
 from g.validation import main
 
 
@@ -31,6 +34,71 @@ def _scene() -> SceneDocument:
 
 
 class ProjectValidationTests(unittest.TestCase):
+    def test_accepts_serialized_image_gui_elements(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            state = EditorState()
+            view = state.document.ui_views[0]
+            identifier = view.get("id")
+            assert isinstance(identifier, str)
+            state.select_layer(identifier)
+            state.add_gui_element("image")
+            path = root / "main.scene.json"
+
+            report = validate_project(
+                ProjectConfig.create(root),
+                document_overrides={path: state.document},
+                import_scripts=False,
+            )
+
+            self.assertNotIn(
+                "type.gui",
+                {issue.code for issue in report.issues},
+            )
+
+    def test_reports_unassigned_required_component_fields(self) -> None:
+        class Chest(Script):
+            item = fields.data_asset("game.Item", required=True)
+
+        Chest.__module__ = "required_field_validation_test"
+        component_type = "required_field_validation_test.Chest"
+        scene_types.register_component(component_type, Chest)
+        try:
+            with TemporaryDirectory() as directory:
+                root = Path(directory)
+                state = EditorState()
+                record = state.add_object("empty")
+                record["name"] = "Chest"
+                state.add_component(component_type)
+                path = root / "main.scene.json"
+
+                report = validate_project(
+                    ProjectConfig.create(root),
+                    purpose="preview",
+                    document_overrides={path: state.document},
+                    import_scripts=False,
+                )
+
+                self.assertFalse(report.is_valid)
+                issue = next(
+                    issue
+                    for issue in report.issues
+                    if issue.code == "field.required"
+                )
+                self.assertEqual(
+                    issue.message,
+                    (
+                        "Chest -> Chest -> item: required "
+                        "Data Asset is not assigned"
+                    ),
+                )
+                self.assertIn(
+                    "Assign the required field in the Inspector",
+                    report.format(),
+                )
+        finally:
+            scene_types.unregister_module(Chest.__module__)
+
     def test_reports_invalid_data_asset_type(self) -> None:
         with TemporaryDirectory() as directory:
             root = Path(directory)

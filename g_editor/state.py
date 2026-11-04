@@ -28,7 +28,7 @@ from g.components import (
 )
 from g.resources import Image, source_of
 from g.components.spline import Spline
-from g.inspector import inspector_fields, validate_field_value
+from g.fields import inspector_fields, validate_field_value
 from g.tilemap import (
     TileCell,
     TileFlags,
@@ -5162,12 +5162,35 @@ class EditorState:
                     replacements += replace_tagged(child)
             return replacements
 
+        def replace_gui_images(view: Mapping[str, JsonValue]) -> int:
+            replacements = 0
+            for element in walk_gui_element_records(
+                layer_gui_elements(view)
+            ):
+                if element.get("type") != "image":
+                    continue
+                updated = replacement(element.get("image"))
+                if updated is not None:
+                    element["image"] = updated
+                    replacements += 1
+            return replacements
+
         changed += replace_tagged(self.document.layers)
         changed += replace_tagged(self.document.ui_views)
         changed += replace_tagged(self.document.settings)
         for layer in self.document.layers:
             if layer.get("type") == "tile":
-                for tileset in self._tile_layer_tilesets(layer):
+                tilesets = list(self._tile_layer_tilesets(layer))
+                legacy_tileset = layer.get("tileset")
+                if (
+                    isinstance(legacy_tileset, dict)
+                    and all(
+                        legacy_tileset is not tileset
+                        for tileset in tilesets
+                    )
+                ):
+                    tilesets.append(legacy_tileset)
+                for tileset in tilesets:
                     updated = replacement(tileset.get("image"))
                     if updated is not None:
                         tileset["image"] = updated
@@ -5224,6 +5247,7 @@ class EditorState:
                                     frame["image"] = updated
                                     changed += 1
         for view in self.document.ui_views:
+            changed += replace_gui_images(view)
             metadata = view.get("prefab")
             if isinstance(metadata, dict):
                 updated = replacement(metadata.get("source"))

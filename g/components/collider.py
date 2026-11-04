@@ -11,7 +11,7 @@ import pymunk.util
 
 from .base import Component
 from .renderer_utils import _transform_point
-from ..inspector import inspector_field
+from .. import fields
 from ..geometry import BoxGeometry, CircleGeometry, CollisionGeometry, contains_point, intersects, rotated_box
 
 if TYPE_CHECKING:
@@ -41,24 +41,24 @@ class Collider(Component):
     }
 
     __inspector_fields__ = {
-        "shape": inspector_field("box", group="Shape", choices=SHAPES, tooltip="Collision geometry. Changing shape retains this component and its settings."),
-        "width": inspector_field(64.0, group="Shape", minimum=0, tooltip="Box width in local pixels."),
-        "height": inspector_field(64.0, group="Shape", minimum=0, tooltip="Box height in local pixels."),
-        "radius": inspector_field(32.0, group="Shape", minimum=0, tooltip="Circle radius in local pixels."),
-        "radius_x": inspector_field(32.0, group="Shape", minimum=0.001, tooltip="Ellipse horizontal radius in local pixels."),
-        "radius_y": inspector_field(16.0, group="Shape", minimum=0.001, tooltip="Ellipse vertical radius in local pixels."),
-        "points": inspector_field([list(point) for point in DEFAULT_POINTS], group="Shape", tooltip="Convex polygon vertices in local pixels."),
-        "offset_x": inspector_field(0.0, group="Shape", tooltip="Local horizontal offset from the game object's origin."),
-        "offset_y": inspector_field(0.0, group="Shape", tooltip="Local vertical offset from the game object's origin."),
-        "density": inspector_field(1.0, group="Material", minimum=0.001, tooltip="Mass per unit area; must be positive."),
-        "friction": inspector_field(0.7, group="Material", minimum=0, tooltip="Surface friction coefficient."),
-        "elasticity": inspector_field(0.0, group="Material", minimum=0, tooltip="Collision bounce coefficient."),
-        "mode": inspector_field("solid", group="Shape", choices=("solid", "sensor", "query_only"), tooltip="Solid blocks motion; Sensor reports overlaps; Query Only participates in queries."),
-        "collision_type": inspector_field(0, group="Advanced", group_expanded=False, minimum=0, tooltip="Collision handler type identifier."),
-        "override_collision_filtering": inspector_field(False, group="Collision Filtering", group_expanded=False, tooltip="Use this collider's filtering instead of the PhysicsBody defaults. Without a body, local filtering always applies."),
-        "categories": inspector_field(0xFFFFFFFF, widget="mask", group="Collision Filtering", group_expanded=False, tooltip="Collision category bit mask."),
-        "mask": inspector_field(0xFFFFFFFF, widget="mask", group="Collision Filtering", group_expanded=False, tooltip="Categories this collider can interact with."),
-        "group": inspector_field(0, group="Collision Filtering", group_expanded=False, minimum=0, tooltip="Colliders with the same nonzero group do not collide."),
+        "shape": fields.value("box", group="Shape", choices=SHAPES, tooltip="Collision geometry. Changing shape retains this component and its settings."),
+        "width": fields.value(64.0, group="Shape", minimum=0, tooltip="Box width in local pixels."),
+        "height": fields.value(64.0, group="Shape", minimum=0, tooltip="Box height in local pixels."),
+        "radius": fields.value(32.0, group="Shape", minimum=0, tooltip="Circle radius in local pixels."),
+        "radius_x": fields.value(32.0, group="Shape", minimum=0.001, tooltip="Ellipse horizontal radius in local pixels."),
+        "radius_y": fields.value(16.0, group="Shape", minimum=0.001, tooltip="Ellipse vertical radius in local pixels."),
+        "points": fields.value([list(point) for point in DEFAULT_POINTS], group="Shape", tooltip="Convex polygon vertices in local pixels."),
+        "offset_x": fields.value(0.0, group="Shape", tooltip="Local horizontal offset from the game object's origin."),
+        "offset_y": fields.value(0.0, group="Shape", tooltip="Local vertical offset from the game object's origin."),
+        "density": fields.value(1.0, group="Material", minimum=0.001, tooltip="Mass per unit area; must be positive."),
+        "friction": fields.value(0.7, group="Material", minimum=0, tooltip="Surface friction coefficient."),
+        "elasticity": fields.value(0.0, group="Material", minimum=0, tooltip="Collision bounce coefficient."),
+        "mode": fields.value("solid", group="Shape", choices=("solid", "sensor", "query_only"), tooltip="Solid blocks motion; Sensor reports overlaps; Query Only participates in queries."),
+        "collision_type": fields.value(0, group="Advanced", group_expanded=False, minimum=0, tooltip="Collision handler type identifier."),
+        "override_collision_filtering": fields.value(False, group="Collision Filtering", group_expanded=False, tooltip="Use this collider's filtering instead of the PhysicsBody defaults. Without a body, local filtering always applies."),
+        "categories": fields.value(0xFFFFFFFF, widget="mask", group="Collision Filtering", group_expanded=False, tooltip="Collision category bit mask."),
+        "mask": fields.value(0xFFFFFFFF, widget="mask", group="Collision Filtering", group_expanded=False, tooltip="Categories this collider can interact with."),
+        "group": fields.value(0, group="Collision Filtering", group_expanded=False, minimum=0, tooltip="Colliders with the same nonzero group do not collide."),
     }
     def __init__(
         self,

@@ -5,6 +5,7 @@ from copy import deepcopy
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import cast
 from unittest.mock import ANY, Mock, PropertyMock, call, patch
 
 import pyglet
@@ -18,6 +19,7 @@ from g import (
     Panel,
     ProgressBar,
     ProjectConfig,
+    Script,
     Slider,
     SpriteAnimator,
     SpriteRenderer,
@@ -29,12 +31,15 @@ from g import (
     Toggle,
     UIImage,
     VBox,
+    AssetPath,
     DataAsset,
     DataAssetField,
     DataAssetRef,
     DataAssetType,
+    fields,
 )
 from g.export import ExportResult
+from g.fields import InspectorField
 from g.persistence import scene_types
 
 try:
@@ -100,6 +105,39 @@ class ImGuiEditorTests(unittest.TestCase):
                 self.editor.state.error or "",
             )
             self.assertIn("1 error", self.editor.state.status)
+
+    def test_preview_validation_blocks_unassigned_required_field(
+        self,
+    ) -> None:
+        class Chest(Script):
+            item = fields.data_asset("game.Item", required=True)
+
+        Chest.__module__ = "editor_required_field_test"
+        component_type = "editor_required_field_test.Chest"
+        scene_types.register_component(component_type, Chest)
+        try:
+            with TemporaryDirectory() as directory:
+                root = Path(directory)
+                self.editor.project = ProjectConfig.create(root)
+                self.editor.state.asset_root = root
+                self.editor.state.filename = root / "main.scene.json"
+                record = self.editor.state.add_object("empty")
+                record["name"] = "Chest"
+                self.editor.state.add_component(component_type)
+
+                self.assertFalse(
+                    self.editor._validate_project("preview")
+                )
+                self.assertIn(
+                    "[field.required]",
+                    self.editor.state.error or "",
+                )
+                self.assertIn(
+                    "Chest -> Chest -> item",
+                    self.editor.state.error or "",
+                )
+        finally:
+            scene_types.unregister_module(Chest.__module__)
 
     def test_run_editor_uses_scene_directory_as_working_and_asset_root(
         self,
@@ -686,6 +724,53 @@ class ImGuiEditorTests(unittest.TestCase):
         self.assertIn("Start failed", console.getvalue())
         self.editor.preview.update(0.1)
 
+    def test_runtime_update_error_stops_play_and_returns_to_editor(
+        self,
+    ) -> None:
+        class FailingUpdate(Script):
+            def update(self, delta_time: float) -> None:
+                del delta_time
+                raise RuntimeError("Update failed")
+
+        type_id = "editor_failed_update_test.FailingUpdate"
+        scene_types.register_component(type_id, FailingUpdate)
+        try:
+            self.editor.state.add_object("empty")
+            self.editor.state.add_component(type_id)
+            self.editor.preview.reload()
+            self.editor.preview.set_mode("play")
+            self.editor._console_buffer.clear()
+
+            with patch.object(
+                self.editor._console_stderr,
+                "_original",
+                StringIO(),
+            ) as terminal:
+                self.editor.preview.update(0.1)
+
+            self.assertEqual(self.editor.preview.mode, "edit")
+            self.assertEqual(self.editor.state.runtime_mode, "edit")
+            self.assertEqual(
+                self.editor.state.status,
+                "Play stopped after a runtime error; see Console",
+            )
+            self.assertEqual(
+                self.editor.state.error,
+                "RuntimeError: Update failed",
+            )
+            self.assertIn(
+                "Scene preview runtime failed: RuntimeError: Update failed",
+                terminal.getvalue(),
+            )
+            self.assertIn(
+                "Scene preview runtime failed: RuntimeError: Update failed",
+                self.editor._console_buffer.snapshot(),
+            )
+            self.assertIsNotNone(self.editor.preview.game)
+            self.editor.preview.update(0.1)
+        finally:
+            scene_types.unregister_module(FailingUpdate.__module__)
+
     def test_editor_updates_framebuffer_scale_between_screens_without_resize(self) -> None:
         io = imgui.get_io()
         original_size = tuple(io.display_size)
@@ -979,15 +1064,36 @@ class ImGuiEditorTests(unittest.TestCase):
         self.assertEqual(script.name, "player_controller.py")
         content = script.read_text(encoding="utf-8")
         self.assertIn(
-            '@scene_component("player_controller.PlayerController")',
+            '@g.scene_component("player_controller.PlayerController")',
             content,
         )
-        self.assertIn("class PlayerController(Script):", content)
+        self.assertIn("import g", content)
+        self.assertIn("from g import fields", content)
+        self.assertIn("class PlayerController(g.Script):", content)
+        self.assertIn("def on_ready(self) -> None:", content)
+        self.assertIn("def update(self, delta_time: float) -> None:", content)
         self.assertNotIn("speed: float", content)
         project = self.editor.project
         assert project is not None
         self.assertEqual(project.script_modules, ("player_controller",))
         self.assertEqual(self.editor._popup_to_open, "Project Scripts")
+
+    def test_create_python_script_keeps_acronyms_together(self) -> None:
+        self.editor.state.dirty = False
+        self.editor._close()
+        self._project_temporary = TemporaryDirectory()
+        root = Path(self._project_temporary.name)
+        self.editor = ImGuiEditor(asset_root=root, visible=False)
+
+        expectations = {
+            "ChestUI": "chest_ui.py",
+            "HTTPServer": "http_server.py",
+            "UIElementScript": "ui_element_script.py",
+        }
+        for class_name, expected_filename in expectations.items():
+            with self.subTest(class_name=class_name):
+                script = self.editor._create_python_script(class_name)
+                self.assertEqual(script.name, expected_filename)
 
     def test_registered_script_drop_adds_component_to_object(self) -> None:
         self.editor.state.dirty = False
@@ -1049,7 +1155,7 @@ class ImGuiEditorTests(unittest.TestCase):
         assert isinstance(scripts, list)
         self.assertEqual(
             [script.get("type") for script in scripts],
-            ["health_h_u_d.HealthHUD"],
+            ["health_hud.HealthHUD"],
         )
         self.assertIsNone(self.editor.state.error)
 
@@ -1480,6 +1586,25 @@ class ImGuiEditorTests(unittest.TestCase):
         self.assertTrue((root / "Scripts").is_dir())
         self.assertIsNone(self.editor._rename_target)
 
+    def test_asset_folder_can_keep_its_current_name(self) -> None:
+        directory = self.editor._create_asset_folder()
+        history_before = len(self.editor.state._history)
+        self.editor._begin_rename(
+            "asset",
+            str(directory),
+            directory.name,
+        )
+
+        self.editor._commit_rename()
+
+        self.assertTrue(directory.is_dir())
+        self.assertIsNone(self.editor._rename_target)
+        self.assertIsNone(self.editor.state.error)
+        self.assertEqual(
+            len(self.editor.state._history),
+            history_before,
+        )
+
     def test_builtin_component_templates_restore_in_preview(self) -> None:
         component_types = (
             "g.circle_renderer",
@@ -1602,6 +1727,7 @@ class ImGuiEditorTests(unittest.TestCase):
             root = Path(directory).resolve()
             helper_scope: dict[str, object] = {}
             entry_scope: dict[str, object] = {}
+            bootstrap_scope: dict[str, object] = {}
             exec(
                 compile(
                     "def fail():\n"
@@ -1620,8 +1746,20 @@ class ImGuiEditorTests(unittest.TestCase):
                 ),
                 entry_scope,
             )
+            exec(
+                compile(
+                    "def invoke(run, fail):\n"
+                    "    run(fail)\n",
+                    "<frozen importlib._bootstrap>",
+                    "exec",
+                ),
+                bootstrap_scope,
+            )
             try:
-                entry_scope["run"](helper_scope["fail"])  # type: ignore[operator]
+                bootstrap_scope["invoke"](  # type: ignore[operator]
+                    entry_scope["run"],
+                    helper_scope["fail"],
+                )
             except ValueError as error:
                 summary = _script_error_summary(error, root)
             else:
@@ -1679,7 +1817,7 @@ class ImGuiEditorTests(unittest.TestCase):
         )
         self.assertIsNone(self.editor._status_logged_error)
 
-    def test_console_draws_stdout_white_and_errors_red(self) -> None:
+    def test_console_uses_theme_text_for_stdout_and_red_for_errors(self) -> None:
         self.editor._console_buffer.clear()
         self.editor._console_stdout.write("normal output\n")
         self.editor._console_stderr.write("error output\n")
@@ -1697,7 +1835,7 @@ class ImGuiEditorTests(unittest.TestCase):
             patch("g_editor.application.imgui.pop_font") as pop_font,
             patch("g_editor.application.imgui.push_style_color") as color,
             patch("g_editor.application.imgui.pop_style_color") as pop,
-            patch("g_editor.application.imgui.text_unformatted") as text,
+            patch("g_editor.application.imgui.text_wrapped") as text,
         ):
             self.editor._draw_console()
         self.assertEqual(
@@ -1709,11 +1847,11 @@ class ImGuiEditorTests(unittest.TestCase):
         )
         pop_font.assert_called_once_with()
         colors = [entry.args[1] for entry in color.call_args_list]
-        self.assertEqual((colors[0].x, colors[0].y, colors[0].z), (1, 1, 1))
-        self.assertAlmostEqual(colors[1].x, 1)
-        self.assertAlmostEqual(colors[1].y, 0.35)
-        self.assertAlmostEqual(colors[1].z, 0.3)
-        self.assertEqual(pop.call_count, 2)
+        self.assertEqual(len(colors), 1)
+        self.assertAlmostEqual(colors[0].x, 1)
+        self.assertAlmostEqual(colors[0].y, 0.35)
+        self.assertAlmostEqual(colors[0].z, 0.3)
+        pop.assert_called_once_with()
 
     def test_console_script_location_opens_exact_vscode_line(
         self,
@@ -1743,10 +1881,11 @@ class ImGuiEditorTests(unittest.TestCase):
             patch("g_editor.application.imgui.pop_font"),
             patch("g_editor.application.imgui.push_style_color"),
             patch("g_editor.application.imgui.pop_style_color"),
+            patch("g_editor.application.imgui.text_wrapped") as text,
             patch(
-                "g_editor.application.imgui.selectable",
-                return_value=(True, False),
-            ) as selectable,
+                "g_editor.application.imgui.is_item_clicked",
+                return_value=True,
+            ),
             patch(
                 "g_editor.application.imgui.is_item_hovered",
                 return_value=False,
@@ -1758,10 +1897,8 @@ class ImGuiEditorTests(unittest.TestCase):
         ):
             self.editor._draw_console()
 
-        self.assertTrue(
-            selectable.call_args.args[0].startswith(
-                "Raised at: scripts/player.py:42 in update"
-            )
+        text.assert_called_once_with(
+            "Raised at: scripts/player.py:42 in update"
         )
         open_location.assert_called_once_with(
             "scripts/player.py",
@@ -2190,6 +2327,32 @@ class ImGuiEditorTests(unittest.TestCase):
         bounds = self.editor.preview.object_screen_bounds(runtime)
         self.assertGreaterEqual(bounds[2], 0)
         self.assertLessEqual(bounds[0], self.editor.render_target.width)
+
+    def test_hierarchy_selection_replaces_asset_inspector_target(
+        self,
+    ) -> None:
+        record = self.editor.state.add_object("rectangle")
+        identifier = str(record["id"])
+        self.editor.state.select(None)
+        self.editor._selected_asset = (
+            self.editor.state.asset_root / "item.asset.json"
+        )
+        io = imgui.get_io()
+        io.key_ctrl = False
+        io.key_super = False
+        io.key_shift = False
+
+        with patch.object(
+            self.editor.preview,
+            "reveal_object_if_outside_viewport",
+        ):
+            self.editor._select_from_hierarchy(
+                identifier,
+                [identifier],
+            )
+
+        self.assertIsNone(self.editor._selected_asset)
+        self.assertIs(self.editor.state.selected, record)
 
     def test_hierarchy_selection_keeps_camera_for_visible_object(
         self,
@@ -4624,10 +4787,10 @@ class ImGuiEditorTests(unittest.TestCase):
         self.assertEqual(original, Vec2(10, -20))
 
     def test_component_inspector_uses_source_labels_bounds_and_tooltips(self) -> None:
-        from g import Script, inspector_field
+        from g import Script, fields
 
         class Behavior(Script):
-            speed: float = inspector_field(
+            speed: float = fields.value(
                 20.0, label="Travel Speed", tooltip="Speed in pixels per second.",
                 minimum=0, maximum=100,
             )
@@ -4689,11 +4852,11 @@ class ImGuiEditorTests(unittest.TestCase):
         self.assertEqual(components[0]["properties"]["velocity"], {"$vec2": [0, 0]})
 
     def test_component_tooltips_appear_over_label_and_control(self) -> None:
-        from g import Script, inspector_field
+        from g import Script, fields
 
         class Behavior(Script):
-            speed: float = inspector_field(20.0, tooltip="Speed tooltip")
-            mode: str = inspector_field("walk", choices=("walk", "run"), tooltip="Mode tooltip")
+            speed: float = fields.value(20.0, tooltip="Speed tooltip")
+            mode: str = fields.value("walk", choices=("walk", "run"), tooltip="Mode tooltip")
 
         Behavior.__module__ = "label_tooltip_test"
         name = "label_tooltip_test.Behavior"
@@ -5396,6 +5559,65 @@ class ImGuiEditorTests(unittest.TestCase):
             for path in (first, second):
                 path.unlink(missing_ok=True)
 
+    def test_data_asset_picker_keeps_inspector_asset_selected(
+        self,
+    ) -> None:
+        with TemporaryDirectory(
+            dir=self.editor.state.asset_root
+        ) as directory:
+            root = Path(directory)
+            image = root / "icon.png"
+            pyglet.image.SolidColorImagePattern(
+                (255, 255, 255, 255)
+            ).create_image(8, 8).save(str(image))
+            asset_type = DataAssetType(
+                "game.AssetPickerTestItem",
+                "Picker Test Item",
+                (
+                    DataAssetField(
+                        "icon",
+                        "asset",
+                        default=AssetPath(""),
+                        asset_kind="image",
+                    ),
+                ),
+            )
+            type_path = root / "item.asset-type.json"
+            asset_path = root / "item.asset.json"
+            asset_type.write(type_path)
+            DataAsset.create(asset_type).write(asset_path)
+            self.editor._refresh_assets()
+            self.editor._selected_asset = asset_path
+            self.editor.on_draw()
+            field_id = (
+                f"property-asset:data-asset:{asset_path}:icon"
+            )
+            target = self.editor._asset_field_targets[field_id]
+
+            self.editor._toggle_asset_picker(target)
+
+            self.assertIs(self.editor._selected_asset, asset_path)
+            self.assertEqual(
+                self.editor._popup_to_open,
+                "Select Asset",
+            )
+            self.editor._asset_picker_candidate = image
+            self.editor._assign_asset_picker(image)
+            self.assertIs(self.editor._selected_asset, asset_path)
+            self.editor.on_draw()
+
+            updated = DataAsset.read(asset_path)
+            self.assertEqual(
+                updated.values["icon"],
+                AssetPath(
+                    image.relative_to(
+                        self.editor.state.asset_root
+                    ).as_posix()
+                ),
+            )
+            self.assertIsNone(self.editor._asset_picker)
+            self.editor._selected_asset = None
+
     def test_data_asset_type_and_instance_creation(self) -> None:
         with TemporaryDirectory() as directory:
             root = Path(directory)
@@ -5467,6 +5689,59 @@ class ImGuiEditorTests(unittest.TestCase):
             )
             self.assertIs(self.editor._selected_asset, asset_path)
 
+    def test_data_asset_field_delete_has_separate_right_column(
+        self,
+    ) -> None:
+        path = self.editor.state.asset_root / "Item.asset-type.json"
+        field = DataAssetField("name", "string", default="")
+        with (
+            patch(
+                "g_editor.panels.inspector.imgui.begin_table",
+                return_value=True,
+            ),
+            patch(
+                "g_editor.panels.inspector.imgui.table_setup_column",
+            ) as setup_column,
+            patch(
+                "g_editor.panels.inspector.imgui.table_next_row",
+            ),
+            patch(
+                "g_editor.panels.inspector.imgui.table_set_column_index",
+            ) as set_column,
+            patch(
+                "g_editor.panels.inspector.imgui.collapsing_header",
+                return_value=True,
+            ),
+            patch("g_editor.panels.inspector.imgui.end_table"),
+            patch(
+                "g_editor.panels.inspector.icon_button",
+                return_value=False,
+            ) as delete_button,
+        ):
+            opened, remove = (
+                self.editor._draw_data_asset_field_header(
+                    path,
+                    0,
+                    field,
+                )
+            )
+
+        self.assertTrue(opened)
+        self.assertFalse(remove)
+        self.assertEqual(
+            [entry.args[0] for entry in setup_column.call_args_list],
+            ["Field", "Action"],
+        )
+        self.assertEqual(
+            [entry.args[0] for entry in set_column.call_args_list],
+            [0, 1],
+        )
+        delete_button.assert_called_once_with(
+            icons_fontawesome_6.ICON_FA_TRASH,
+            f"remove-data-field-{path}-0",
+            "Remove field",
+        )
+
     def test_nested_data_asset_list_adds_typed_default(self) -> None:
         field = DataAssetField(
             "groups",
@@ -5531,6 +5806,152 @@ class ImGuiEditorTests(unittest.TestCase):
             )
             self.editor._refresh_assets()
 
+    def test_script_data_asset_field_uses_typed_picker(self) -> None:
+        field = InspectorField(
+            DataAssetRef(""),
+            data_asset_type="game.Item",
+        )
+
+        with patch.object(
+            self.editor,
+            "_draw_asset_reference_field",
+        ) as draw_reference:
+            changed, value = self.editor._property_widget(
+                "Item",
+                {"$data_asset": ""},
+                "script:item",
+                field=field,
+            )
+
+        self.assertFalse(changed)
+        self.assertEqual(value, {"$data_asset": ""})
+        draw_reference.assert_called_once_with(
+            "Item",
+            "",
+            "property-asset:script:item",
+            kind="data_asset:game.Item",
+        )
+
+    def test_typed_asset_fields_use_matching_picker_kinds(self) -> None:
+        declarations = (
+            fields.image(),
+            fields.animation(),
+            fields.sound(),
+            fields.font(),
+            fields.particle(),
+        )
+        for expected_kind, declaration in zip(
+            ("image", "animation", "sound", "font", "particle"),
+            declarations,
+            strict=True,
+        ):
+            field = cast(InspectorField, declaration)
+            with self.subTest(kind=expected_kind), patch.object(
+                self.editor,
+                "_draw_asset_reference_field",
+            ) as draw_reference:
+                changed, value = self.editor._property_widget(
+                    "Asset",
+                    {"$asset": ""},
+                    f"script:{expected_kind}",
+                    field=field,
+                )
+
+            self.assertFalse(changed)
+            self.assertEqual(value, {"$asset": ""})
+            draw_reference.assert_called_once_with(
+                "Asset",
+                "",
+                f"property-asset:script:{expected_kind}",
+                kind=expected_kind,
+            )
+
+    def test_script_reference_picker_filters_incompatible_objects(
+        self,
+    ) -> None:
+        class TargetScript(Script):
+            pass
+
+        TargetScript.__module__ = "reference_picker_test"
+        component_type = "reference_picker_test.TargetScript"
+        scene_types.register_component(component_type, TargetScript)
+        try:
+            compatible = self.editor.state.add_object("empty")
+            self.editor.state.add_component(component_type)
+            self.editor.state.select(None)
+            incompatible = self.editor.state.add_object("empty")
+            field = cast(
+                InspectorField,
+                fields.script(TargetScript),
+            )
+            labels: list[str] = []
+
+            def selectable(label: str, selected: bool):
+                del selected
+                labels.append(label)
+                return False, False
+
+            with (
+                patch(
+                    "g_editor.panels.inspector.imgui.begin_combo",
+                    return_value=True,
+                ),
+                patch(
+                    "g_editor.panels.inspector.imgui.selectable",
+                    side_effect=selectable,
+                ),
+                patch(
+                    "g_editor.panels.inspector.imgui.end_combo",
+                ),
+            ):
+                changed, value = (
+                    self.editor._scene_reference_widget(
+                        "Target",
+                        None,
+                        field,
+                    )
+                )
+
+            self.assertFalse(changed)
+            self.assertIsNone(value)
+            self.assertTrue(
+                any(str(compatible["id"]) in label for label in labels)
+            )
+            self.assertFalse(
+                any(str(incompatible["id"]) in label for label in labels)
+            )
+        finally:
+            scene_types.unregister_module(TargetScript.__module__)
+
+    def test_data_asset_type_identifier_can_be_copied(self) -> None:
+        path = self.editor.state.asset_root / "CopyTest.asset-type.json"
+        asset_type = DataAssetType(
+            "game.CopyTest",
+            "Copy Test",
+        )
+        asset_type.write(path)
+        self.editor._selected_asset = path
+        try:
+            with patch(
+                "g_editor.panels.inspector.icon_button",
+                side_effect=lambda _icon, identifier, _tooltip: (
+                    identifier == f"copy-data-type-id-{path}"
+                ),
+            ):
+                self.editor.on_draw()
+
+            self.assertEqual(
+                self.editor.window.get_clipboard_text(),
+                "game.CopyTest",
+            )
+            self.assertEqual(
+                self.editor.state.status,
+                "Copied Data Asset Type identifier game.CopyTest",
+            )
+        finally:
+            path.unlink(missing_ok=True)
+            self.editor._selected_asset = None
+
     def test_asset_folder_creation_uses_unique_default_names(self) -> None:
         with TemporaryDirectory(
             dir=self.editor.state.asset_root
@@ -5543,6 +5964,84 @@ class ImGuiEditorTests(unittest.TestCase):
 
             self.assertEqual(first.name, "New Folder")
             self.assertEqual(second.name, "New Folder 2")
+
+    def test_asset_create_actions_open_naming_modal(self) -> None:
+        asset_type = DataAssetType("game.Item", "Item")
+        cases = (
+            ("folder", None, "New Folder"),
+            ("scene", None, "New Scene"),
+            ("particle", None, "New Particle Effect"),
+            ("data_asset", asset_type, "New Item"),
+        )
+        original_directory = self.editor._selected_asset_directory
+        with TemporaryDirectory(
+            dir=self.editor.state.asset_root
+        ) as directory:
+            self.editor._selected_asset_directory = Path(directory)
+            try:
+                for kind, data_type, expected_name in cases:
+                    with self.subTest(kind=kind):
+                        self.editor._begin_create_named_asset(
+                            kind,
+                            asset_type=data_type,
+                        )
+                        self.assertEqual(
+                            self.editor._popup_to_open,
+                            "Create Asset",
+                        )
+                        self.assertEqual(
+                            self.editor._new_asset_name,
+                            expected_name,
+                        )
+                        self.assertEqual(
+                            self.editor._new_asset_kind,
+                            kind,
+                        )
+                        self.assertIs(
+                            self.editor._new_asset_data_type,
+                            data_type,
+                        )
+            finally:
+                self.editor._selected_asset_directory = (
+                    original_directory
+                )
+
+    def test_named_asset_creation_uses_requested_names(self) -> None:
+        original_directory = self.editor._selected_asset_directory
+        with TemporaryDirectory(
+            dir=self.editor.state.asset_root
+        ) as directory:
+            root = Path(directory)
+            self.editor._selected_asset_directory = root
+            try:
+                folder = self.editor._create_asset_folder("Scripts")
+                self.editor._selected_asset_directory = root
+                scene = self.editor._create_asset_scene("Dungeon")
+                particle = self.editor._create_particle_asset("Smoke")
+                item_type = DataAssetType("game.Item", "Item")
+                item = self.editor._create_data_asset(
+                    item_type,
+                    "Iron Sword",
+                )
+
+                self.assertEqual(folder.name, "Scripts")
+                self.assertEqual(scene.name, "Dungeon.scene.json")
+                self.assertEqual(
+                    particle.name,
+                    "Smoke.particle.json",
+                )
+                self.assertEqual(
+                    item.name,
+                    "Iron Sword.asset.json",
+                )
+                self.editor._selected_asset_directory = root
+                with self.assertRaisesRegex(
+                    ValueError,
+                    "asset already exists",
+                ):
+                    self.editor._create_asset_folder("Scripts")
+            finally:
+                self.editor._selected_asset_directory = original_directory
 
     def test_scene_asset_load_uses_document_open_workflow(self) -> None:
         with TemporaryDirectory(
@@ -5650,18 +6149,36 @@ class ImGuiEditorTests(unittest.TestCase):
             self.assertIn("Open in VSCode", labels)
             open_asset.assert_called_once_with(script)
 
-    def test_asset_file_rows_route_drops_to_asset_root(self) -> None:
+    def test_asset_file_rows_route_drops_by_browser_mode(self) -> None:
+        root = self.editor.state.asset_root
+        directory = root / "sprites"
         with patch.object(
             self.editor,
             "_accept_asset_folder_drop",
         ) as accept_drop:
-            self.editor._accept_asset_file_root_drop()
+            self.editor._asset_browser_mode = "tree"
+            self.editor._accept_asset_file_drop()
+            self.editor._asset_browser_mode = "browse"
+            self.editor._asset_browser_directory = directory
+            self.editor._accept_asset_file_drop()
 
-        accept_drop.assert_called_once_with(
-            self.editor.state.asset_root,
+        self.assertEqual(
+            accept_drop.call_args_list,
+            [call(root), call(directory)],
         )
 
-    def test_asset_file_row_accepts_root_drop(self) -> None:
+    def test_asset_browser_focus_includes_child_window(self) -> None:
+        with patch(
+            "g_editor.panels.assets.imgui.is_window_focused",
+            return_value=True,
+        ) as is_focused:
+            self.assertTrue(self.editor._asset_browser_has_focus())
+
+        is_focused.assert_called_once_with(
+            int(imgui.FocusedFlags_.root_and_child_windows)
+        )
+
+    def test_asset_file_row_accepts_mode_drop(self) -> None:
         path = self.editor.state.asset_root / "notes.txt"
         item_minimum = Mock(x=1.0, y=2.0)
         item_maximum = Mock(x=3.0, y=4.0)
@@ -5670,6 +6187,10 @@ class ImGuiEditorTests(unittest.TestCase):
             patch(
                 "g_editor.panels.assets.imgui.selectable",
                 return_value=(False, False),
+            ),
+            patch(
+                "g_editor.panels.assets.imgui.is_item_hovered",
+                return_value=False,
             ),
             patch(
                 "g_editor.panels.assets.imgui.get_item_rect_min",
@@ -5690,12 +6211,341 @@ class ImGuiEditorTests(unittest.TestCase):
             patch.object(self.editor, "_draw_asset_context_menu"),
             patch.object(
                 self.editor,
-                "_accept_asset_file_root_drop",
-            ) as accept_root_drop,
+                "_accept_asset_file_drop",
+            ) as accept_drop,
         ):
             self.editor._draw_asset_file(path)
 
-        accept_root_drop.assert_called_once_with()
+        accept_drop.assert_called_once_with()
+
+    def test_browse_folder_row_supports_inline_rename(self) -> None:
+        directory = self.editor.state.asset_root / "sprites"
+        item_minimum = Mock(x=1.0, y=2.0)
+        item_maximum = Mock(x=3.0, y=4.0)
+        with (
+            patch(
+                "g_editor.panels.assets.imgui.selectable",
+                return_value=(False, False),
+            ),
+            patch(
+                "g_editor.panels.assets.imgui.is_item_hovered",
+                return_value=False,
+            ),
+            patch(
+                "g_editor.panels.assets.imgui.get_item_rect_min",
+                return_value=item_minimum,
+            ),
+            patch(
+                "g_editor.panels.assets.imgui.get_item_rect_max",
+                return_value=item_maximum,
+            ),
+            patch.object(self.editor, "_draw_asset_context_menu"),
+            patch.object(
+                self.editor,
+                "_draw_inline_rename",
+            ) as draw_rename,
+            patch.object(self.editor, "_accept_asset_folder_drop"),
+            patch.object(
+                self.editor,
+                "_accept_prefab_hierarchy_drop",
+            ),
+        ):
+            self.editor._draw_asset_browse_directory(directory)
+
+        draw_rename.assert_called_once_with(
+            "asset",
+            str(directory),
+            directory.name,
+            item_minimum,
+            item_maximum,
+        )
+
+    def test_browse_folder_double_click_does_not_require_selectable_click(
+        self,
+    ) -> None:
+        directory = self.editor.state.asset_root / "sprites"
+        item_minimum = Mock(x=1.0, y=2.0)
+        item_maximum = Mock(x=3.0, y=4.0)
+        with (
+            patch(
+                "g_editor.panels.assets.imgui.selectable",
+                return_value=(False, False),
+            ),
+            patch(
+                "g_editor.panels.assets.imgui.is_item_hovered",
+                return_value=True,
+            ),
+            patch(
+                "g_editor.panels.assets.imgui.is_mouse_clicked",
+                return_value=True,
+            ),
+            patch(
+                "g_editor.panels.assets.imgui.get_mouse_clicked_count",
+                return_value=2,
+            ),
+            patch(
+                "g_editor.panels.assets.imgui.get_item_rect_min",
+                return_value=item_minimum,
+            ),
+            patch(
+                "g_editor.panels.assets.imgui.get_item_rect_max",
+                return_value=item_maximum,
+            ),
+            patch.object(
+                self.editor,
+                "_navigate_asset_directory",
+            ) as navigate,
+            patch.object(self.editor, "_draw_asset_context_menu"),
+            patch.object(self.editor, "_draw_inline_rename"),
+            patch.object(self.editor, "_accept_asset_folder_drop"),
+            patch.object(
+                self.editor,
+                "_accept_prefab_hierarchy_drop",
+            ),
+        ):
+            self.editor._draw_asset_browse_directory(directory)
+
+        navigate.assert_called_once_with(directory)
+
+    def test_browse_folder_accepts_next_double_click_at_same_position(
+        self,
+    ) -> None:
+        with (
+            patch(
+                "g_editor.panels.assets.imgui.is_item_hovered",
+                return_value=True,
+            ),
+            patch(
+                "g_editor.panels.assets.imgui.is_mouse_clicked",
+                return_value=True,
+            ),
+            patch(
+                "g_editor.panels.assets.imgui.get_mouse_clicked_count",
+                return_value=4,
+            ),
+        ):
+            self.assertTrue(
+                self.editor._asset_folder_double_clicked()
+            )
+
+    def test_tree_folder_row_uses_disclosure_arrow_without_icon(
+        self,
+    ) -> None:
+        directory = self.editor.state.asset_root / "sprites"
+        item_minimum = Mock(x=1.0, y=2.0)
+        item_maximum = Mock(x=3.0, y=4.0)
+        with (
+            patch(
+                "g_editor.panels.assets.imgui.tree_node_ex",
+                return_value=False,
+            ) as tree_node,
+            patch(
+                "g_editor.panels.assets.imgui.get_item_rect_min",
+                return_value=item_minimum,
+            ),
+            patch(
+                "g_editor.panels.assets.imgui.get_item_rect_max",
+                return_value=item_maximum,
+            ),
+            patch(
+                "g_editor.panels.assets.imgui.is_item_clicked",
+                return_value=False,
+            ),
+            patch.object(self.editor, "_draw_asset_context_menu"),
+            patch.object(self.editor, "_draw_inline_rename"),
+            patch.object(self.editor, "_accept_asset_folder_drop"),
+            patch.object(
+                self.editor,
+                "_accept_prefab_hierarchy_drop",
+            ),
+        ):
+            self.editor._draw_asset_directory(
+                directory,
+                directory.name,
+            )
+
+        label = tree_node.call_args.args[0]
+        self.assertEqual(
+            label,
+            f"{directory.name}##asset-dir-{directory}",
+        )
+        self.assertNotIn(
+            icons_fontawesome_6.ICON_FA_FOLDER,
+            label,
+        )
+
+    def test_asset_search_supports_text_and_globs(self) -> None:
+        root = Path("/project")
+        image = root / "sprites" / "Hero Idle.png"
+        script = root / "scripts" / "hero.py"
+
+        self.assertTrue(
+            self.editor._asset_matches_search(
+                image,
+                "hero idle",
+                root,
+            )
+        )
+        self.assertTrue(
+            self.editor._asset_matches_search(
+                image,
+                "*.png",
+                root,
+            )
+        )
+        self.assertTrue(
+            self.editor._asset_matches_search(
+                image,
+                "sprites/*.png",
+                root,
+            )
+        )
+        self.assertTrue(
+            self.editor._asset_matches_search(
+                root / "icon.png",
+                "**/*.png",
+                root,
+            )
+        )
+        self.assertFalse(
+            self.editor._asset_matches_search(
+                script,
+                "*.png",
+                root,
+            )
+        )
+
+    def test_asset_rows_use_type_specific_icons(self) -> None:
+        self.assertEqual(
+            self.editor._asset_icon(Path("hero.png")),
+            icons_fontawesome_6.ICON_FA_FILE_IMAGE,
+        )
+        self.assertEqual(
+            self.editor._asset_icon(Path("player.py")),
+            icons_fontawesome_6.ICON_FA_FILE_CODE,
+        )
+        self.assertEqual(
+            self.editor._asset_icon(Path("theme.ogg")),
+            icons_fontawesome_6.ICON_FA_FILE_AUDIO,
+        )
+        self.assertEqual(
+            self.editor._asset_icon(Path("notes.txt")),
+            icons_fontawesome_6.ICON_FA_FILE,
+        )
+
+    def test_asset_browser_mode_updates_preferences(self) -> None:
+        self.editor._asset_browser_mode = "browse"
+        self.editor._preferences.asset_browser_mode = "browse"
+
+        self.editor._set_asset_browser_mode("tree")
+
+        self.assertEqual(self.editor._asset_browser_mode, "tree")
+        self.assertEqual(
+            self.editor._preferences.asset_browser_mode,
+            "tree",
+        )
+
+    def test_browse_navigation_tracks_history(self) -> None:
+        original_root = self.editor.state.asset_root
+        original_browser = self.editor._asset_browser_directory
+        original_selected = self.editor._selected_asset_directory
+        with TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            first = root / "first"
+            second = first / "second"
+            second.mkdir(parents=True)
+            self.editor.state.asset_root = root
+            self.editor._asset_browser_directory = root
+            self.editor._asset_browser_back.clear()
+            try:
+                self.editor._navigate_asset_directory(first)
+                self.editor._navigate_asset_directory(second)
+                self.editor._navigate_asset_back()
+
+                self.assertEqual(
+                    self.editor._asset_browser_directory,
+                    first,
+                )
+                self.assertEqual(
+                    self.editor._selected_asset_directory,
+                    first,
+                )
+            finally:
+                self.editor.state.asset_root = original_root
+                self.editor._asset_browser_directory = original_browser
+                self.editor._selected_asset_directory = original_selected
+                self.editor._asset_browser_back.clear()
+
+    def test_long_asset_breadcrumbs_collapse_the_middle(self) -> None:
+        root = self.editor.state.asset_root
+        directory = (
+            root
+            / "environment"
+            / "extraordinarily-long-location-name"
+            / "interiors"
+            / "castle"
+        )
+        minimum_targets = (
+            (root, "Assets"),
+            (None, "..."),
+            (directory, "castle"),
+        )
+
+        with (
+            patch(
+                "g_editor.panels.assets.imgui.calc_text_size",
+                side_effect=lambda text: Mock(x=float(len(text))),
+            ),
+            patch(
+                "g_editor.panels.assets.imgui.get_style",
+                return_value=Mock(
+                    item_spacing=Mock(x=2.0),
+                    frame_padding=Mock(x=3.0),
+                ),
+            ),
+        ):
+            targets = self.editor._asset_breadcrumb_targets(
+                directory,
+                self.editor._asset_breadcrumb_width(minimum_targets),
+            )
+
+        self.assertEqual(targets[0], (root, "Assets"))
+        self.assertEqual(targets[1], (None, "..."))
+        self.assertEqual(targets[-1], (directory, "castle"))
+        self.assertNotIn(
+            "extraordinarily-long-location-name",
+            tuple(label for _, label in targets),
+        )
+
+    def test_short_asset_breadcrumbs_remain_complete(self) -> None:
+        root = self.editor.state.asset_root
+        directory = root / "sprites" / "player"
+        expected = (
+            (root, "Assets"),
+            (root / "sprites", "sprites"),
+            (directory, "player"),
+        )
+
+        with (
+            patch(
+                "g_editor.panels.assets.imgui.calc_text_size",
+                side_effect=lambda text: Mock(x=float(len(text))),
+            ),
+            patch(
+                "g_editor.panels.assets.imgui.get_style",
+                return_value=Mock(
+                    item_spacing=Mock(x=2.0),
+                    frame_padding=Mock(x=3.0),
+                ),
+            ),
+        ):
+            self.assertEqual(
+                self.editor._asset_breadcrumb_targets(
+                    directory,
+                    self.editor._asset_breadcrumb_width(expected),
+                ),
+                expected,
+            )
 
     def test_asset_can_move_from_folder_back_to_asset_root(self) -> None:
         original_root = self.editor.state.asset_root
@@ -5897,6 +6747,18 @@ class ImGuiEditorTests(unittest.TestCase):
             old_relative = images[0].relative_to(
                 self.editor.state.asset_root
             ).as_posix()
+            ui_view = self.editor.state.document.ui_views[0]
+            ui_view["elements"] = [
+                {
+                    "type": "panel",
+                    "children": [
+                        {
+                            "type": "image",
+                            "image": old_relative,
+                        }
+                    ],
+                }
+            ]
             prefab = source_directory / "hero.prefab.json"
             prefab.write_text(
                 json.dumps({"image": old_relative}),
@@ -5904,9 +6766,15 @@ class ImGuiEditorTests(unittest.TestCase):
             )
             script = source_directory / "logic.py"
             script.write_text(
+                "VALUE = 1\n"
                 "image = resources.load_image("
                 f"{old_relative!r})\n"
                 f"manual = {old_relative!r}\n",
+                encoding="utf-8",
+            )
+            consumer = source_directory / "consumer.py"
+            consumer.write_text(
+                "from logic import VALUE\n",
                 encoding="utf-8",
             )
             self.editor.project = (
@@ -5933,6 +6801,8 @@ class ImGuiEditorTests(unittest.TestCase):
                 self.editor.state.asset_root
             ).as_posix()
             self.assertEqual(properties["image"], new_relative)  # type: ignore[index]
+            ui_image = ui_view["elements"][0]["children"][0]  # type: ignore[index]
+            self.assertEqual(ui_image["image"], new_relative)  # type: ignore[index]
             self.assertEqual(
                 json.loads(prefab.read_text(encoding="utf-8"))["image"],
                 new_relative,
@@ -5944,6 +6814,10 @@ class ImGuiEditorTests(unittest.TestCase):
                 moved_source,
             )
             self.assertIn(f"manual = {old_relative!r}", moved_source)
+            self.assertEqual(
+                consumer.read_text(encoding="utf-8"),
+                "from characters.logic import VALUE\n",
+            )
             self.assertIn(
                 "matching Python string literals require manual review",
                 self.editor.state.status,
@@ -5967,6 +6841,9 @@ class ImGuiEditorTests(unittest.TestCase):
                 restored_properties["image"],  # type: ignore[index]
                 old_relative,
             )
+            restored_view = self.editor.state.document.ui_views[0]
+            restored_ui_image = restored_view["elements"][0]["children"][0]  # type: ignore[index]
+            self.assertEqual(restored_ui_image["image"], old_relative)  # type: ignore[index]
             self.assertEqual(
                 json.loads(prefab.read_text(encoding="utf-8"))["image"],
                 old_relative,
@@ -5974,6 +6851,10 @@ class ImGuiEditorTests(unittest.TestCase):
             self.assertIn(
                 f"load_image({old_relative!r})",
                 script.read_text(encoding="utf-8"),
+            )
+            self.assertEqual(
+                consumer.read_text(encoding="utf-8"),
+                "from logic import VALUE\n",
             )
             assert self.editor.project is not None
             self.assertEqual(
@@ -5986,6 +6867,9 @@ class ImGuiEditorTests(unittest.TestCase):
             self.assertTrue(
                 all(not path.exists() for path in (*images, script))
             )
+            redone_view = self.editor.state.document.ui_views[0]
+            redone_ui_image = redone_view["elements"][0]["children"][0]  # type: ignore[index]
+            self.assertEqual(redone_ui_image["image"], new_relative)  # type: ignore[index]
             self.assertEqual(
                 json.loads(prefab.read_text(encoding="utf-8"))["image"],
                 new_relative,
@@ -5993,6 +6877,10 @@ class ImGuiEditorTests(unittest.TestCase):
             self.assertIn(
                 f"load_image({new_relative!r})",
                 moved_script.read_text(encoding="utf-8"),
+            )
+            self.assertEqual(
+                consumer.read_text(encoding="utf-8"),
+                "from characters.logic import VALUE\n",
             )
             assert self.editor.project is not None
             self.assertEqual(

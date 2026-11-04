@@ -2,12 +2,14 @@
 
 __version__ = "0.1.0"
 
-from . import colors
+from . import colors, fields
 from .behaviours import (
 	AnimationBuilder,
 	AnimationGroupBuilder,
 	AnimationGroupHandle,
 	AnimationHandle,
+	AnimationSequenceBuilder,
+	AnimationSequenceHandle,
 	Behaviour,
 	BehaviourStatus,
 	Call,
@@ -18,7 +20,9 @@ from .behaviours import (
 	SetState,
 	Tween,
 	Wait,
+	animate_parallel,
 	animate_together,
+	animation_sequence,
 )
 from .camera import Camera
 from .render_stats import RenderStats
@@ -115,7 +119,6 @@ from .data_assets import (
 	DataAssetRef,
 	DataAssetType,
 )
-from .inspector import inspector_field, network_field
 from .math import Vec2
 from .network import (
 	ClientInfo,
@@ -268,8 +271,7 @@ from .tilemap import (
 __all__ = [
 	"__version__",
 	"colors",
-	"inspector_field",
-	"network_field",
+	"fields",
 	"Button",
 	"ButtonStyle",
 	"CanvasLayout",
@@ -328,6 +330,8 @@ __all__ = [
 	"AnimationGroupBuilder",
 	"AnimationGroupHandle",
 	"AnimationHandle",
+	"AnimationSequenceBuilder",
+	"AnimationSequenceHandle",
 	"Area",
 	"AxisBinding",
 	"Behaviour",
@@ -489,6 +493,8 @@ __all__ = [
 	"create_text",
 	"create_triangle",
 	"animate_together",
+	"animate_parallel",
+	"animation_sequence",
 	"validate_project",
 	"TriangleRenderer",
 	"Vec2",

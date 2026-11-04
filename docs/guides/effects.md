@@ -34,11 +34,38 @@ handle.pause()
 handle.resume()
 ```
 
-The returned group handle controls every animation and completes only after
-all of them complete. Renderer components can be passed directly to target
+The returned `AnimationHandle` controls every animation and completes only
+after all of them complete. Renderer components can be passed directly to target
 their properties explicitly. Each target must belong to a different game
 object because an object has one active animation runner. Starting another
 animation on one of the objects still replaces that object's active animation.
+
+Use `animate_parallel()` when objects need different timelines that start
+together:
+
+```python
+handle = g.animate_parallel(
+    player.animate().to(0.4, x=enemy.x),
+    sword.animate().to(0.2, rotation=-30).to(0.2, rotation=0),
+).start()
+```
+
+Use `animation_sequence()` to run different-object animations in order.
+Parallel stages can be mixed into the sequence:
+
+```python
+handle = (
+    g.animation_sequence()
+    .parallel(player_lunge, sword_swing)
+    .then(player_return)
+    .start()
+)
+```
+
+Every builder returns the common `AnimationHandle` type. A composition handle
+pauses, resumes, cancels, or restarts the active stage as one unit. A parallel
+stage requires unique game objects; combine animations on one object with
+`object.animate().parallel(...)` instead.
 
 See the [behaviours API](../api/behaviours.md) for sequencing and cancellation
 semantics.

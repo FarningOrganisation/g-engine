@@ -518,6 +518,7 @@ class Scene:
         self._game: Game | None = None
         self._loaded = False
         self._components_ready_enabled = True
+        self._update_generation = 0
         self._source_document: SceneDocument | None = None
         self._source_registry: SceneTypeRegistry | None = None
         self.time = SceneTime()
@@ -1375,6 +1376,7 @@ class Scene:
     def _update(self, delta_time: float) -> None:
         from .scripts.platformer_motor import PlatformerMotor
 
+        self._update_generation += 1
         self.gui._update(delta_time)
         if self.gui.pauses_scene:
             return

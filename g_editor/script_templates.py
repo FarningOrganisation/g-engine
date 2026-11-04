@@ -43,14 +43,19 @@ def script_source(class_name: str, component_type: str, template: str) -> str:
         base = "UIScript"
         description = "Project-owned behavior attached to a UI view."
     elif template == "Empty Script":
-        imports = "from g import Script, scene_component"
+        imports = (
+            "import g\n\n"
+            "from g import fields"
+        )
         requirement = ""
         body = (
+            "    def on_ready(self) -> None:\n"
+            "        pass\n\n"
             "    def update(self, delta_time: float) -> None:\n"
             "        pass\n"
         )
-        decorator = "scene_component"
-        base = "Script"
+        decorator = "g.scene_component"
+        base = "g.Script"
         description = "Project-owned behavior attached to a game object."
     else:
         platformer = template == "Platformer Player"

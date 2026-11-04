@@ -146,6 +146,11 @@ What this editor should do:
 - keep shared controls and theme code in a reusable editor UI component library
 - keep all persisted resources below the project asset root
     - display assets as a folder tree with a right-side image preview
+    - offer persisted Tree and Finder-style Browse modes with Back, Up, and
+      breadcrumb navigation
+    - filter assets into a flat project-relative result list using
+      case-insensitive text and glob patterns
+    - use Font Awesome icons for navigation, modes, folders, and asset types
     - use the configured start directory as the tree root without creating an
       extra `Assets` directory
     - import external files and folders by dropping copies into Assets
@@ -158,6 +163,7 @@ What this editor should do:
     - update JSON references and recognized Python resource literals when an
       asset is moved or renamed, while reporting ambiguous Python strings
     - update project module registrations when registered scripts move
+    - unload renamed script modules and rewrite dependent absolute imports
     - use typed, read-only asset-reference fields instead of filesystem browse
       controls
     - show an abbreviated project-relative path with a full-path tooltip and a

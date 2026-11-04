@@ -2,7 +2,7 @@ import unittest
 
 from examples.platformer.platform_movement import PlatformMovement
 from g import BodyType, Collider, Game, GameObject, PhysicsBody, SceneSerializer
-from g.inspector import inspector_fields
+from g.fields import inspector_fields
 
 
 class PlatformMovementTests(unittest.TestCase):

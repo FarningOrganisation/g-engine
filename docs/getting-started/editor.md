@@ -62,7 +62,7 @@ from g import Button, UIScript, scene_ui_script
 @scene_ui_script("my_game.MainMenu")
 class MainMenu(UIScript):
     def on_load(self) -> None:
-        play = self.require_widget("play-button", Button)
+        play = self.require_widget_by_name("Play", Button)
         play.on_click = self.start_game
 
     def start_game(self) -> None:

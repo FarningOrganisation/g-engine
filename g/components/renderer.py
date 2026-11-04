@@ -7,7 +7,7 @@ import pyglet
 from pyglet.graphics.shader import ShaderProgram as PygletShaderProgram
 
 from .base import Component
-from ..inspector import inspector_field
+from .. import fields
 from ..runtime import NullDrawable
 
 if TYPE_CHECKING:
@@ -53,8 +53,8 @@ def set_vertex_attribute_region(
 class Renderer(Component, ABC):
     """Base class for components that draw one or more graphics objects."""
     __inspector_fields__ = {
-        "visible": inspector_field(True, tooltip="Show this renderer."),
-        "screen_space": inspector_field(False, tooltip="Render in screen coordinates instead of world coordinates."),
+        "visible": fields.value(True, tooltip="Show this renderer."),
+        "screen_space": fields.value(False, tooltip="Render in screen coordinates instead of world coordinates."),
     }
     def __init__(
         self,

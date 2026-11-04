@@ -65,8 +65,8 @@
           "first_gid": 0,
           "images": [
             "sprites/floor.png",
-            "wall.png",
-            "stair.png"
+            "sprites/wall.png",
+            "sprites/stair.png"
           ],
           "tile_count": 3,
           "properties": {},
@@ -97,44 +97,6 @@
           ]
         }
       ],
-      "tileset": {
-        "type": "images",
-        "id": "8a92b1df-a5fb-4aef-8678-d25b41a9c6b5",
-        "name": "Images",
-        "first_gid": 0,
-        "images": [
-          "floor.png",
-          "wall.png",
-          "stair.png"
-        ],
-        "tile_count": 3,
-        "properties": {},
-        "tiles": [
-          {
-            "id": 1,
-            "name": null,
-            "tags": [],
-            "properties": {
-              "property": "wall"
-            },
-            "collision": {
-              "type": "rectangle",
-              "x": 0,
-              "y": 0,
-              "width": null,
-              "height": null
-            }
-          },
-          {
-            "id": 0,
-            "name": null,
-            "tags": [],
-            "properties": {
-              "property": "floor"
-            }
-          }
-        ]
-      },
       "cell_size": [
         32,
         32
@@ -730,7 +692,7 @@
             {
               "type": "g.sprite_renderer",
               "properties": {
-                "image": "player.png",
+                "image": "sprites/player.png",
                 "opacity": 255,
                 "visible": true,
                 "screen_space": false,
@@ -742,7 +704,8 @@
               "properties": {
                 "enabled": true,
                 "max_health": 3.0,
-                "health": 3.0
+                "health": 3.0,
+                "attack_damage": 1.0
               }
             },
             {
@@ -795,7 +758,7 @@
                 {
                   "type": "g.sprite_renderer",
                   "properties": {
-                    "image": "sword_player.png",
+                    "image": "sprites/sword_player.png",
                     "opacity": 255,
                     "visible": false,
                     "screen_space": false,
@@ -889,9 +852,12 @@
                   }
                 },
                 {
-                  "type": "ghost.Ghost",
+                  "type": "enemy.Enemy",
                   "properties": {
-                    "enabled": true
+                    "enabled": true,
+                    "max_health": 2.0,
+                    "health": 2.0,
+                    "attack_damage": 0.5
                   }
                 }
               ],
@@ -943,9 +909,12 @@
                   }
                 },
                 {
-                  "type": "ghost.Ghost",
+                  "type": "enemy.Enemy",
                   "properties": {
-                    "enabled": true
+                    "enabled": true,
+                    "max_health": 2.0,
+                    "health": 2.0,
+                    "attack_damage": 0.5
                   }
                 }
               ],
@@ -1041,14 +1010,29 @@
                 "screen_space": false,
                 "enabled": true
               }
+            },
+            {
+              "type": "chest.Chest",
+              "properties": {
+                "enabled": true,
+                "item": {
+                  "$data_asset": "data/items/Sword.asset.json"
+                },
+                "player": {
+                  "$object": "81b64e13-b23c-474e-aff7-1159ef1c3ffe"
+                },
+                "turn_controller": {
+                  "$object": "6c32accf-40f5-496c-b306-0c13991f9dca"
+                }
+              }
             }
           ],
           "children": []
         },
         {
-          "id": "f7894f5b-3ef1-4955-9e40-e1f71a9fe8ac",
+          "id": "83bfecce-e72a-431d-b3f7-fc6bc6909283",
           "type": "g.game_object",
-          "name": "heart_empty",
+          "name": "wall",
           "enabled": true,
           "visible": true,
           "z_index": 0,
@@ -1067,7 +1051,7 @@
             },
             "rotation": 0,
             "scale": [
-              1,
+              1.0,
               1
             ]
           },
@@ -1083,7 +1067,7 @@
             {
               "type": "g.sprite_renderer",
               "properties": {
-                "image": "sprites/heart_empty.png",
+                "image": "sprites/wall.png",
                 "opacity": 255,
                 "visible": true,
                 "screen_space": false,
@@ -1138,7 +1122,7 @@
           "children": [],
           "scripts": [
             {
-              "type": "h_u_d_health.HUDHealth",
+              "type": "scripts.hud_health.HUDHealth",
               "properties": {
                 "enabled": true,
                 "heart_size": 32.0,
@@ -1156,10 +1140,17 @@
       "name": "Chest Dialogue",
       "startup": false,
       "shows_below": true,
-      "blocks_input_below": true,
+      "blocks_input_below": false,
       "pauses_below": true,
       "pauses_scene": false,
-      "scripts": [],
+      "scripts": [
+        {
+          "type": "scripts.chest_ui.ChestUI",
+          "properties": {
+            "enabled": true
+          }
+        }
+      ],
       "elements": [
         {
           "id": "eecba0cd-139e-4085-b279-80e175877ef9",
@@ -1319,7 +1310,7 @@
                   "scripts": [],
                   "width": 300.0,
                   "height": 300.0,
-                  "image": "sword.png",
+                  "image": "sprites/sword.png",
                   "fit": "contain"
                 }
               ]

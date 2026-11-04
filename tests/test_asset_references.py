@@ -7,12 +7,63 @@ from g_editor.asset_references import (
     find_asset_references,
     rewrite_data_asset_references,
     rewrite_python_asset_references,
+    rewrite_python_module_references,
 )
-from g_editor.state import new_object_record, new_scene_document
+from g_editor.state import EditorState, new_object_record, new_scene_document
 from g import ProjectConfig
 
 
 class AssetReferenceTests(unittest.TestCase):
+    def test_open_scene_rewrites_modern_and_legacy_tilesets(self) -> None:
+        state = EditorState()
+        state.add_tile_layer("Ground")
+        layer = state.selected_layer
+        assert layer is not None
+        modern = {
+            "type": "images",
+            "images": ["floor.png"],
+        }
+        legacy = {
+            "type": "images",
+            "images": ["floor.png"],
+        }
+        layer["tilesets"] = [modern]
+        layer["tileset"] = legacy
+
+        changed = state.rename_asset_references(
+            "floor.png",
+            "sprites/floor.png",
+        )
+
+        self.assertEqual(changed, 2)
+        self.assertEqual(modern["images"], ["sprites/floor.png"])
+        self.assertEqual(legacy["images"], ["sprites/floor.png"])
+
+    def test_rewrites_absolute_imports_for_moved_module(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            script = root / "consumer.py"
+            script.write_text(
+                "from player import Player\n"
+                "import player\n"
+                "import player.helpers as helpers\n",
+                encoding="utf-8",
+            )
+
+            rewrites = rewrite_python_module_references(
+                root,
+                "player",
+                "sprites.player",
+            )
+
+            self.assertEqual(len(rewrites), 1)
+            self.assertEqual(
+                script.read_text(encoding="utf-8"),
+                "from sprites.player import Player\n"
+                "import sprites.player as player\n"
+                "import sprites.player.helpers as helpers\n",
+            )
+
     def test_rewrites_recognized_python_asset_literals_and_reports_others(
         self,
     ) -> None:

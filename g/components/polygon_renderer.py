@@ -7,7 +7,7 @@ from .shape_style import ShapeStyle
 from .styled_shape_renderer import StyledShapeRenderer
 from .renderer_utils import _bounds_from_points, _transform_point
 from ..resources import Color
-from ..inspector import inspector_field
+from .. import fields
 from ..runtime import NullDrawable, presentation_enabled
 
 class PolygonRenderer(StyledShapeRenderer):
@@ -17,7 +17,7 @@ class PolygonRenderer(StyledShapeRenderer):
         points: Polygon vertices in local coordinates.
     """
     __inspector_fields__ = {
-        "points": inspector_field([[-32, -32], [32, -32], [32, 32], [-32, 32]], tooltip="Polygon vertices in local coordinates; at least three distinct points."),
+        "points": fields.value([[-32, -32], [32, -32], [32, 32], [-32, 32]], tooltip="Polygon vertices in local coordinates; at least three distinct points."),
     }
     def __init__(
         self,

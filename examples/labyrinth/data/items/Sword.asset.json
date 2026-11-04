@@ -1,0 +1,12 @@
+{
+  "format": "g.data_asset",
+  "version": 1,
+  "type": "game.Item",
+  "values": {
+    "name": "sword",
+    "image": {
+      "$asset": "sprites/sword.png"
+    },
+    "effect": "equip_sword"
+  }
+}

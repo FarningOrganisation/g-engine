@@ -19,6 +19,44 @@ from g_editor.trust import ProjectTrustStore
 
 
 class ProjectConfigTests(unittest.TestCase):
+    def test_importing_renamed_module_replaces_old_scene_types(
+        self,
+    ) -> None:
+        module = "moving_player"
+        moved_module = "scripts.moving_player"
+        component = "tests.MovingPlayer"
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / f"{module}.py"
+            source.write_text(
+                "from g import Script, scene_component\n"
+                f"@scene_component({component!r})\n"
+                "class MovingPlayer(Script):\n"
+                "    pass\n",
+                encoding="utf-8",
+            )
+            project = ProjectConfig.create(root).with_module(module)
+            try:
+                project.import_scripts()
+                destination = root / "scripts" / source.name
+                destination.parent.mkdir()
+                source.rename(destination)
+
+                renamed = project.with_renamed_module(
+                    module,
+                    moved_module,
+                )
+                renamed.import_scripts()
+
+                registered = scene_types.component_type_for_name(component)
+                self.assertEqual(registered.__module__, moved_module)
+                self.assertNotIn(module, sys.modules)
+            finally:
+                scene_types.unregister_module(module)
+                scene_types.unregister_module(moved_module)
+                sys.modules.pop(module, None)
+                sys.modules.pop(moved_module, None)
+
     def test_registered_module_can_be_renamed_in_place(self) -> None:
         with TemporaryDirectory() as directory:
             project = (

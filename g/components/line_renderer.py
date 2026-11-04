@@ -11,7 +11,7 @@ from ..geometry import (
     validate_dash_pattern,
 )
 from ..resources import Color
-from ..inspector import inspector_field
+from .. import fields
 from ..runtime import NullDrawable, presentation_enabled
 
 class LineRenderer(Renderer):
@@ -25,12 +25,12 @@ class LineRenderer(Renderer):
         opacity: Line opacity.
     """
     __inspector_fields__ = {
-        "start": inspector_field([-32, 0], tooltip="Line start in local coordinates."),
-        "end": inspector_field([32, 0], tooltip="Line end in local coordinates."),
-        "color": inspector_field([255, 255, 255, 255], widget="color", tooltip="Line color."),
-        "thickness": inspector_field(1.0, minimum=0.001, tooltip="Line width in pixels."),
-        "dash_pattern": inspector_field(None, tooltip="Optional [dash, gap] lengths in local pixels."),
-        "opacity": inspector_field(255, minimum=0, maximum=255, tooltip="Opacity from transparent (0) to opaque (255)."),
+        "start": fields.value([-32, 0], tooltip="Line start in local coordinates."),
+        "end": fields.value([32, 0], tooltip="Line end in local coordinates."),
+        "color": fields.value([255, 255, 255, 255], widget="color", tooltip="Line color."),
+        "thickness": fields.value(1.0, minimum=0.001, tooltip="Line width in pixels."),
+        "dash_pattern": fields.value(None, tooltip="Optional [dash, gap] lengths in local pixels."),
+        "opacity": fields.value(255, minimum=0, maximum=255, tooltip="Opacity from transparent (0) to opaque (255)."),
     }
     def __init__(
         self,

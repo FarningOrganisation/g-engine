@@ -12,6 +12,7 @@ from typing import Literal
 
 
 ThemePreference = Literal["system", "light", "dark"]
+AssetBrowserMode = Literal["tree", "browse"]
 ResolvedTheme = Literal["light", "dark"]
 THEME_PREFERENCES: tuple[ThemePreference, ...] = (
     "system",
@@ -95,6 +96,7 @@ class EditorPreferences:
     """Persistent user preferences for the editor application."""
 
     theme: ThemePreference = "system"
+    asset_browser_mode: AssetBrowserMode = "browse"
 
     @classmethod
     def load(cls, path: Path | None = None) -> EditorPreferences:
@@ -111,7 +113,15 @@ class EditorPreferences:
             raise ValueError(
                 "editor theme must be 'system', 'light', or 'dark'"
             )
-        return cls(theme=theme)
+        asset_browser_mode = raw.get("asset_browser_mode", "browse")
+        if asset_browser_mode not in {"tree", "browse"}:
+            raise ValueError(
+                "asset browser mode must be 'tree' or 'browse'"
+            )
+        return cls(
+            theme=theme,
+            asset_browser_mode=asset_browser_mode,
+        )
 
     def save(self, path: Path | None = None) -> None:
         """Write preferences atomically as human-readable JSON."""
@@ -119,7 +129,14 @@ class EditorPreferences:
         filename.parent.mkdir(parents=True, exist_ok=True)
         temporary = filename.with_suffix(f"{filename.suffix}.tmp")
         temporary.write_text(
-            json.dumps({"theme": self.theme}, indent=2) + "\n",
+            json.dumps(
+                {
+                    "theme": self.theme,
+                    "asset_browser_mode": self.asset_browser_mode,
+                },
+                indent=2,
+            )
+            + "\n",
             encoding="utf-8",
         )
         try:

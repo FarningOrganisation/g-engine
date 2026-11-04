@@ -3846,7 +3846,7 @@ class UIView:
         visit(self.root)
         return tuple(widgets)
 
-    def get_widget(
+    def get_widget_by_id(
         self,
         identifier: str,
         widget_type: type[WidgetType] = Widget,
@@ -3862,13 +3862,13 @@ class UIView:
         )
         return widget if isinstance(widget, widget_type) else None
 
-    def require_widget(
+    def require_widget_by_id(
         self,
         identifier: str,
         widget_type: type[WidgetType] = Widget,
     ) -> WidgetType:
         """Return a required widget by stable ID and expected type."""
-        widget = self.get_widget(identifier, widget_type)
+        widget = self.get_widget_by_id(identifier, widget_type)
         if widget is None:
             raise LookupError(
                 f"{self.name} requires {widget_type.__name__} "
@@ -3876,7 +3876,7 @@ class UIView:
             )
         return widget
 
-    def find_widget(
+    def get_widget_by_name(
         self,
         name: str,
         widget_type: type[WidgetType] = Widget,
@@ -3891,6 +3891,20 @@ class UIView:
             ),
             None,
         )
+
+    def require_widget_by_name(
+        self,
+        name: str,
+        widget_type: type[WidgetType] = Widget,
+    ) -> WidgetType:
+        """Return the first required named widget of the expected type."""
+        widget = self.get_widget_by_name(name, widget_type)
+        if widget is None:
+            raise LookupError(
+                f"{self.name} requires named {widget_type.__name__} "
+                f"{name!r}"
+            )
+        return widget
 
     @property
     def theme(self) -> UITheme:

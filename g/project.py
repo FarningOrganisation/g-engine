@@ -589,45 +589,79 @@ class ProjectConfig:
                 module_name: self._module_source(module_name)
                 for module_name in self.script_modules
             }
-            reload_all = any(
+            stale_sources = {
+                module_name: source
+                for module_name, source in tuple(_script_sources.items())
+                if source.is_relative_to(self.root)
+                and module_name not in self.script_modules
+            }
+            stale_modules = {
+                module_name: module
+                for module_name in stale_sources
+                if (module := sys.modules.get(module_name)) is not None
+            }
+            stale_stamps = {
+                module_name: _script_stamps.get(module_name)
+                for module_name in stale_sources
+            }
+            registry_state = None
+            if stale_sources:
+                from .persistence import scene_types
+
+                registry_state = scene_types._save_state()
+                for module_name in stale_sources:
+                    scene_types.unregister_module(module_name)
+                    sys.modules.pop(module_name, None)
+                    _script_stamps.pop(module_name, None)
+                    _script_sources.pop(module_name, None)
+            reload_all = bool(stale_sources) or any(
                 module_name in sys.modules
                 and _script_stamps.get(module_name)
                 != _source_stamp(sources[module_name])
                 for module_name in self.script_modules
             )
-            imported: list[ModuleType] = []
-            for module_name in self.script_modules:
-                expected = sources[module_name]
-                try:
+            try:
+                imported: list[ModuleType] = []
+                for module_name in self.script_modules:
+                    expected = sources[module_name]
                     module = _import_or_reload(
                         module_name,
                         expected,
                         force_reload=reload_all,
                     )
-                except Exception as error:
-                    raise ProjectImportError(
-                        f"could not import project module "
-                        f"{module_name!r}:\n{traceback.format_exc()}"
-                    ) from error
-                source = getattr(module, "__file__", None)
-                if source is None:
-                    raise ProjectFormatError(
-                        f"project module has no source file: {module_name}"
-                    )
-                resolved = Path(source).resolve()
-                if (
-                    resolved != expected
-                    and not _frozen_module_matches(
-                        resolved,
-                        expected,
-                        self.root,
-                    )
-                ):
-                    raise ProjectFormatError(
-                        f"module {module_name!r} resolved outside the "
-                        f"project: {resolved}"
-                    )
-                imported.append(module)
+                    source = getattr(module, "__file__", None)
+                    if source is None:
+                        raise ProjectFormatError(
+                            f"project module has no source file: {module_name}"
+                        )
+                    resolved = Path(source).resolve()
+                    if (
+                        resolved != expected
+                        and not _frozen_module_matches(
+                            resolved,
+                            expected,
+                            self.root,
+                        )
+                    ):
+                        raise ProjectFormatError(
+                            f"module {module_name!r} resolved outside the "
+                            f"project: {resolved}"
+                        )
+                    imported.append(module)
+            except Exception as error:
+                if registry_state is not None:
+                    scene_types._load_state(registry_state)
+                    for module_name, module in stale_modules.items():
+                        sys.modules[module_name] = module
+                    for module_name, source in stale_sources.items():
+                        stamp = stale_stamps[module_name]
+                        if stamp is not None:
+                            _script_stamps[module_name] = stamp
+                        _script_sources[module_name] = source
+                raise ProjectImportError(
+                    f"could not import project module "
+                    f"{module_name!r}:\n{traceback.format_exc()}"
+                ) from error
             return tuple(imported)
         finally:
             if inserted:
@@ -792,6 +826,7 @@ def _string_tuple(value: object, name: str) -> tuple[str, ...]:
 
 
 _script_stamps: dict[str, tuple[int, int]] = {}
+_script_sources: dict[str, Path] = {}
 
 
 def _source_stamp(path: Path) -> tuple[int, int]:
@@ -814,12 +849,14 @@ def _import_or_reload(
         or (previous == stamp and not force_reload)
     ):
         _script_stamps[module_name] = stamp
+        _script_sources[module_name] = source
         module = import_module(module_name)
         return module
     from .persistence import scene_types
 
     # Record the stamp first so a broken edit is reported once, not retried.
     _script_stamps[module_name] = stamp
+    _script_sources[module_name] = source
     registry_state = scene_types._save_state()
     scene_types.unregister_module(module_name)
     try:

@@ -6,7 +6,7 @@ from .shape_style import ShapeStyle
 from .styled_shape_renderer import StyledShapeRenderer
 from .renderer_utils import _bounds_from_points, _transform_point
 from ..resources import Color
-from ..inspector import inspector_field
+from .. import fields
 from ..runtime import NullDrawable, presentation_enabled
 
 class RectRenderer(StyledShapeRenderer):
@@ -17,8 +17,8 @@ class RectRenderer(StyledShapeRenderer):
         height: Rectangle height in local pixels.
     """
     __inspector_fields__ = {
-        "width": inspector_field(64.0, minimum=0, tooltip="Rectangle width in local pixels."),
-        "height": inspector_field(64.0, minimum=0, tooltip="Rectangle height in local pixels."),
+        "width": fields.value(64.0, minimum=0, tooltip="Rectangle width in local pixels."),
+        "height": fields.value(64.0, minimum=0, tooltip="Rectangle height in local pixels."),
     }
     def __init__(
         self,
@@ -108,8 +108,14 @@ class RectRenderer(StyledShapeRenderer):
         scale_x, scale_y = self.owner.world_scale
         self._drawable.width = self.width * abs(scale_x)
         self._drawable.height = self.height * abs(scale_y)
+        self._drawable.anchor_position = (
+            self._drawable.width / 2, self._drawable.height / 2
+        )
         self._outline.width = self.width * abs(scale_x)
         self._outline.height = self.height * abs(scale_y)
+        self._outline.anchor_position = (
+            self._outline.width / 2, self._outline.height / 2
+        )
         self._outline.thickness = self._outline_thickness * max(
             abs(scale_x), abs(scale_y)
         )

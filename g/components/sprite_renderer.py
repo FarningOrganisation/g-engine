@@ -5,7 +5,7 @@ import pyglet
 from .renderer import Renderer
 from .renderer_utils import _bounds_from_points, _transform_point
 from ..resources import Image, center_source, source_of
-from ..inspector import inspector_field
+from .. import fields
 from ..runtime import NullDrawable, presentation_enabled
 
 
@@ -50,10 +50,10 @@ class SpriteRenderer(Renderer):
         opacity: Sprite opacity.
     """
     __inspector_fields__ = {
-        "image": inspector_field(None, widget="image", tooltip="Static sprite image. Use Sprite Animator for playback. May be empty."),
-        "opacity": inspector_field(255, minimum=0, maximum=255, tooltip="Opacity from transparent (0) to opaque (255)."),
-        "flip_x": inspector_field(False, tooltip="Mirror the sprite horizontally without changing its transform or collider."),
-        "flip_y": inspector_field(False, tooltip="Mirror the sprite vertically without changing its transform or collider."),
+        "image": fields.value(None, widget="image", tooltip="Static sprite image. Use Sprite Animator for playback. May be empty."),
+        "opacity": fields.value(255, minimum=0, maximum=255, tooltip="Opacity from transparent (0) to opaque (255)."),
+        "flip_x": fields.value(False, tooltip="Mirror the sprite horizontally without changing its transform or collider."),
+        "flip_y": fields.value(False, tooltip="Mirror the sprite vertically without changing its transform or collider."),
     }
     def __init__(
         self,

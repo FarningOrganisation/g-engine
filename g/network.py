@@ -13,7 +13,7 @@ from websockets.exceptions import ConnectionClosed, WebSocketException
 from websockets.sync.client import connect as websocket_connect
 from websockets.sync.server import serve as websocket_serve
 
-from .inspector import inspector_fields
+from .fields import inspector_fields
 from .math import Vec2
 
 if TYPE_CHECKING:
