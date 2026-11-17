@@ -966,6 +966,43 @@ class ImGuiEditorTests(unittest.TestCase):
         self.assertEqual(self.editor._selected_asset_directory, root)
         self.assertFalse(self.editor._poll_asset_changes())
 
+    def test_external_image_edit_reloads_preview_and_resource(self) -> None:
+        self.editor.state.dirty = False
+        self.editor._close()
+        self._project_temporary = TemporaryDirectory()
+        root = Path(self._project_temporary.name).resolve()
+        image = root / "player.png"
+        image.write_bytes(b"first")
+        self.editor = ImGuiEditor(asset_root=root, visible=False)
+        self.editor._refresh_assets()
+        previous_stamp = image.stat().st_mtime_ns
+        image.write_bytes(b"updated image")
+        os.utime(
+            image,
+            ns=(
+                image.stat().st_atime_ns,
+                max(image.stat().st_mtime_ns, previous_stamp + 1),
+            ),
+        )
+        game = self.editor.preview.game
+        self.assertIsNotNone(game)
+        if game is None:
+            self.fail("editor preview game was not created")
+
+        with (
+            patch.object(game.resources, "unload") as unload,
+            patch.object(self.editor.preview, "reload") as reload_preview,
+        ):
+            self.assertTrue(self.editor._poll_asset_changes())
+
+        unload.assert_called_once_with(image)
+        reload_preview.assert_called_once_with()
+        self.assertEqual(
+            self.editor.state.status,
+            "Reloaded changed image assets: player.png",
+        )
+        self.assertFalse(self.editor._poll_asset_changes())
+
     def test_deleting_referenced_asset_asks_and_preview_survives(
         self,
     ) -> None:
@@ -2887,6 +2924,65 @@ class ImGuiEditorTests(unittest.TestCase):
         assert isinstance(second_z, int)
         assert isinstance(first_z, int)
         self.assertGreater(second_z, first_z)
+
+    def test_image_drop_on_hierarchy_root_creates_root_sprite(self) -> None:
+        parent = self.editor.state.add_object("rectangle")
+        with TemporaryDirectory(
+            dir=self.editor.state.asset_root
+        ) as directory:
+            image = Path(directory) / "hero.png"
+            pyglet.image.SolidColorImagePattern(
+                (255, 255, 255, 255)
+            ).create_image(16, 20).save(str(image))
+            self.editor._asset_drag_path = image
+
+            self.editor._perform_asset_object_drop(None, "object")
+
+        objects = self.editor.state.document.objects
+        self.assertEqual(len(objects), 2)
+        sprite = objects[1]
+        self.assertEqual(sprite["type"], "g.game_object")
+        self.assertEqual(parent.get("children", []), [])
+        components = sprite["components"]
+        assert isinstance(components, list)
+        renderer = components[0]
+        assert isinstance(renderer, dict)
+        properties = renderer["properties"]
+        assert isinstance(properties, dict)
+        self.assertEqual(
+            properties["image"],
+            image.relative_to(self.editor.state.asset_root).as_posix(),
+        )
+
+    def test_image_drop_on_game_object_creates_child_sprite(self) -> None:
+        parent = self.editor.state.add_object("rectangle")
+        parent_id = str(parent["id"])
+        with TemporaryDirectory(
+            dir=self.editor.state.asset_root
+        ) as directory:
+            image = Path(directory) / "hero.png"
+            pyglet.image.SolidColorImagePattern(
+                (255, 255, 255, 255)
+            ).create_image(16, 20).save(str(image))
+            self.editor._asset_drag_path = image
+
+            self.editor._perform_asset_object_drop(
+                parent_id,
+                "object",
+            )
+
+        children = parent["children"]
+        assert isinstance(children, list)
+        self.assertEqual(len(children), 1)
+        sprite = children[0]
+        assert isinstance(sprite, dict)
+        self.assertEqual(sprite["type"], "g.game_object")
+        components = sprite["components"]
+        assert isinstance(components, list)
+        renderer = components[0]
+        assert isinstance(renderer, dict)
+        self.assertEqual(renderer["type"], "g.sprite_renderer")
+        self.assertNotIn(sprite, self.editor.state.document.objects)
 
     def test_gui_root_drop_preserves_arranged_screen_position(self) -> None:
         layer = self.editor.state.add_ui_view("Menu")

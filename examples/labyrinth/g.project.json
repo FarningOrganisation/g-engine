@@ -17,6 +17,7 @@
   },
   "script_modules": [
     "scripts.grid",
+    "scripts.actions",
     "scripts.enemy",
     "scripts.player",
     "scripts.turn_controller",

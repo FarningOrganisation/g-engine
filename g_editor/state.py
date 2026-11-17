@@ -4949,7 +4949,12 @@ class EditorState:
         x: float = 0,
         y: float = 0,
         at_root: bool = False,
+        parent_identifier: str | None = None,
     ) -> dict[str, JsonValue]:
+        if at_root and parent_identifier is not None:
+            raise ValueError(
+                "a sprite cannot target both the hierarchy root and a parent"
+            )
         if image is None:
             record = new_object_record("sprite", x=x, y=y)
             relative = None
@@ -4965,7 +4970,22 @@ class EditorState:
         layer = self.selected_layer or default_layer(self.document)
         if layer.get("type", "object") != "object":
             raise ValueError("select an object layer before adding a sprite")
-        parent = None if at_root else self.selected
+        parent = self.selected
+        if at_root:
+            parent = None
+        elif parent_identifier is not None:
+            parent = next(
+                (
+                    candidate
+                    for candidate in walk_object_records(
+                        layer_objects(layer)
+                    )
+                    if candidate.get("id") == parent_identifier
+                ),
+                None,
+            )
+            if parent is None:
+                raise ValueError("sprite parent is unavailable")
         if parent is None:
             layer_objects(layer).append(record)
         else:

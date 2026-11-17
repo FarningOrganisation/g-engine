@@ -43,6 +43,7 @@ class EditorPanel:
     _preferences: EditorPreferences
     _preferences_path: Path | None
     _asset_scan: tuple[tuple[Path, ...], tuple[Path, ...]] | None
+    _asset_file_stamps: dict[Path, tuple[int, int]]
     _pending_asset_delete: tuple[Path, tuple[str, ...]] | None
     _asset_item_rects: dict[
         Path,

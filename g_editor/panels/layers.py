@@ -6,6 +6,7 @@ from imgui_bundle import icons_fontawesome_6, imgui
 from ..panel_support import (
     ASSET_DRAG_PAYLOAD as _ASSET_DRAG_PAYLOAD,
     HIERARCHY_DRAG_PAYLOAD as _HIERARCHY_DRAG_PAYLOAD,
+    IMAGE_SUFFIXES as _IMAGE_SUFFIXES,
 )
 from ..prefab import PREFAB_SUFFIX
 from ..state import layer_gui_elements, layer_objects
@@ -753,16 +754,26 @@ class LayersPanel(EditorPanel):
                 return
             self._attach_project_script(path, parent_identifier)
             return
-        if not path.name.endswith(PREFAB_SUFFIX):
+        is_image = path.suffix.lower() in _IMAGE_SUFFIXES
+        if not is_image and not path.name.endswith(PREFAB_SUFFIX):
             return
         if kind != "object":
-            self.state.error = "Game-object prefabs require an object layer"
+            self.state.error = (
+                "Sprites and game-object prefabs require an object layer"
+            )
             return
         try:
-            self.state.instantiate_prefab(
-                path,
-                parent_identifier=parent_identifier,
-            )
+            if is_image:
+                self.state.add_sprite(
+                    path,
+                    at_root=parent_identifier is None,
+                    parent_identifier=parent_identifier,
+                )
+            else:
+                self.state.instantiate_prefab(
+                    path,
+                    parent_identifier=parent_identifier,
+                )
             self.preview.reload()
         except (OSError, ValueError, SceneFormatError) as error:
             self.state.error = str(error)

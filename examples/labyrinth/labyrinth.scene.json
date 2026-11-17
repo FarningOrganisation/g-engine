@@ -660,7 +660,7 @@
           "name": "player",
           "enabled": true,
           "visible": true,
-          "z_index": 7,
+          "z_index": 8,
           "render_behind_parent": false,
           "offset_x": 0,
           "offset_y": 0,
@@ -726,7 +726,7 @@
               "name": "sword_player",
               "enabled": true,
               "visible": true,
-              "z_index": 6,
+              "z_index": 7,
               "render_behind_parent": true,
               "offset_x": 0,
               "offset_y": 0,
@@ -761,6 +761,54 @@
                     "image": "sprites/sword_player.png",
                     "opacity": 255,
                     "visible": false,
+                    "screen_space": false,
+                    "enabled": true
+                  }
+                }
+              ],
+              "children": []
+            },
+            {
+              "id": "52ba6e80-3d2d-4b28-8b2b-f078932f187f",
+              "type": "g.game_object",
+              "name": "shoes",
+              "enabled": true,
+              "visible": true,
+              "z_index": 6,
+              "render_behind_parent": true,
+              "offset_x": 0,
+              "offset_y": 0,
+              "scale_x": 1,
+              "scale_y": 1,
+              "opacity": 255,
+              "transform": {
+                "position": {
+                  "$vec2": [
+                    0,
+                    0
+                  ]
+                },
+                "rotation": 0,
+                "scale": [
+                  1,
+                  1
+                ]
+              },
+              "speed": {
+                "$vec2": [
+                  0,
+                  0
+                ]
+              },
+              "properties": {},
+              "script_properties": {},
+              "components": [
+                {
+                  "type": "g.sprite_renderer",
+                  "properties": {
+                    "image": "sprites/player_shoes.png",
+                    "opacity": 255,
+                    "visible": true,
                     "screen_space": false,
                     "enabled": true
                   }

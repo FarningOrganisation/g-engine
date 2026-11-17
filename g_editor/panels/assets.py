@@ -1062,6 +1062,7 @@ class AssetsPanel(EditorPanel):
             scan = self._scan_assets()
         except OSError as error:
             self._asset_scan = None
+            self._asset_file_stamps = {}
             self._asset_directories = ()
             self._asset_files = ()
             self.state.error = f"Could not scan assets: {error}"
@@ -1069,22 +1070,66 @@ class AssetsPanel(EditorPanel):
         self._apply_asset_scan(scan)
 
     def _poll_asset_changes(self) -> bool:
-        """Rescan the asset folder and refresh when entries changed."""
+        """Refresh asset entries and reload externally modified images."""
         try:
             scan = self._scan_assets()
         except OSError:
             return False
-        if scan == self._asset_scan:
+        stamps = self._scan_asset_stamps(scan[1])
+        modified = tuple(
+            path
+            for path, stamp in stamps.items()
+            if (
+                path in self._asset_file_stamps
+                and self._asset_file_stamps[path] != stamp
+            )
+        )
+        if scan == self._asset_scan and stamps == self._asset_file_stamps:
             return False
-        self._apply_asset_scan(scan)
+        self._apply_asset_scan(scan, stamps=stamps)
+        changed_images = tuple(
+            path
+            for path in modified
+            if path.suffix.lower() in _IMAGE_SUFFIXES
+        )
+        if changed_images:
+            game = self.preview.game
+            if game is not None:
+                for path in changed_images:
+                    game.resources.unload(path)
+            self.preview.reload()
+            names = ", ".join(path.name for path in changed_images[:3])
+            if len(changed_images) > 3:
+                names += f", and {len(changed_images) - 3} more"
+            self.state.status = f"Reloaded changed image assets: {names}"
         return True
+
+    @staticmethod
+    def _scan_asset_stamps(
+        files: tuple[Path, ...],
+    ) -> dict[Path, tuple[int, int]]:
+        stamps: dict[Path, tuple[int, int]] = {}
+        for path in files:
+            try:
+                status = path.stat()
+            except OSError:
+                continue
+            stamps[path] = status.st_mtime_ns, status.st_size
+        return stamps
 
     def _apply_asset_scan(
         self,
         scan: tuple[tuple[Path, ...], tuple[Path, ...]],
+        *,
+        stamps: dict[Path, tuple[int, int]] | None = None,
     ) -> None:
         self._asset_scan = scan
         directories, files = scan
+        self._asset_file_stamps = (
+            self._scan_asset_stamps(files)
+            if stamps is None
+            else stamps
+        )
         self._asset_directories = directories
         self._asset_files = files
         self._selected_assets.intersection_update(files)

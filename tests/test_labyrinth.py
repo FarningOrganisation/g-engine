@@ -1,7 +1,7 @@
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import g
 
@@ -12,6 +12,7 @@ sys.path.insert(0, str(ROOT))
 from scripts.chest import Chest
 from scripts.enemy import Enemy
 from scripts import hud_health as _hud_health
+from scripts.actions import PlannedAction
 from scripts.chest_ui import ChestUI
 from scripts.player import Player
 from scripts.turn_controller import TurnController
@@ -36,6 +37,8 @@ class LabyrinthTests(unittest.TestCase):
     def test_enemy_dependencies_load_before_dependents(self) -> None:
         project = g.ProjectConfig.read(ROOT / "g.project.json")
         for dependency, dependent in (
+            ("scripts.actions", "scripts.enemy"),
+            ("scripts.actions", "scripts.player"),
             ("scripts.grid", "scripts.enemy"),
             ("scripts.enemy", "scripts.player"),
             ("scripts.enemy", "scripts.turn_controller"),
@@ -58,15 +61,22 @@ class LabyrinthTests(unittest.TestCase):
                 self.assertIs(type(enemy), Enemy)
                 self.assertTrue(enemy.is_alive)
                 bar = obj.require_child("health_bar")
-                fill = bar.require_child("fill")
+                segments = bar.get_children()
                 self.assertEqual(bar.position, g.Vec2(0, 22))
-                self.assertEqual(fill.position, g.Vec2())
+                self.assertEqual(len(segments), 2)
                 self.assertGreater(bar.z_index, obj.z_index)
-                self.assertGreater(fill.z_index, bar.z_index)
-                for part in (bar, fill):
-                    renderer = part.require_component(g.RectRenderer)
+                background = bar.require_component(g.RectRenderer)
+                self.assertEqual(background.color, (100, 100, 100, 255))
+                self.assertEqual(
+                    (background.width, background.height),
+                    (24, 4),
+                )
+                for segment in segments:
+                    renderer = segment.require_component(g.RectRenderer)
                     self.assertFalse(renderer.screen_space)
-                    self.assertEqual((renderer.width, renderer.height), (24, 4))
+                    self.assertGreater(segment.z_index, bar.z_index)
+                    self.assertEqual(renderer.height, 2)
+                    self.assertEqual(renderer.color, (80, 210, 100, 255))
 
     def test_attack_stays_in_cell_and_consumes_turn_with_enemy_response(self) -> None:
         scene = self._load_scene()
@@ -122,13 +132,14 @@ class LabyrinthTests(unittest.TestCase):
             patch.object(
                 player,
                 "requested_step",
-                side_effect=[(1, 0), (1, 0)],
-            ),
+                return_value=(1, 0),
+            ) as requested_step,
             patch("scripts.player.is_walkable", return_value=True),
-            patch.object(enemy, "take_turn") as defeated_turn,
-            patch.object(other, "take_turn", return_value=None) as other_turn,
+            patch.object(enemy, "plan_turn") as defeated_turn,
+            patch.object(other, "plan_turn", return_value=None) as other_turn,
         ):
             turns.update(0)
+            requested_step.return_value = None
             self._advance_scene(scene, 4)
             defeated_turn.assert_not_called()
             other_turn.assert_called_once()
@@ -141,6 +152,7 @@ class LabyrinthTests(unittest.TestCase):
             self.assertFalse(enemy.take_damage())
             self.assertEqual(turns.move_count, 1)
 
+            requested_step.return_value = (1, 0)
             turns.update(0)
             self._advance_scene(scene, 1, 0.25)
             self.assertEqual(player.game_object.world_position, destination)
@@ -168,12 +180,13 @@ class LabyrinthTests(unittest.TestCase):
             patch.object(
                 player,
                 "requested_step",
-                side_effect=[(1, 0)],
-            ),
+                return_value=(1, 0),
+            ) as requested_step,
             patch("scripts.player.is_walkable", return_value=True),
-            patch.object(enemy, "take_turn", return_value=None) as take_turn,
+            patch.object(enemy, "plan_turn", return_value=None) as take_turn,
         ):
             turns.update(0)
+            requested_step.return_value = None
             self._advance_scene(scene, 4)
         self.assertEqual(enemy.health, 2)
         take_turn.assert_called_once()
@@ -240,25 +253,165 @@ class LabyrinthTests(unittest.TestCase):
         self.assertEqual(turns.move_count, 0)
         self.assertEqual(player.game_object.world_position, origin)
 
-    def test_health_bar_shrinks_from_right_and_follows_enemy(self) -> None:
-        scene = self._load_scene()
-        obj = scene.require_child("enemies").get_children()[0]
-        enemy = obj.require_component(Enemy)
-        bar = obj.require_child("health_bar")
-        fill = bar.require_child("fill")
-        renderer = fill.require_component(g.RectRenderer)
+    def test_planned_actions_detect_entity_and_cell_conflicts(self) -> None:
+        first = g.GameObject()
+        second = g.GameObject()
+        target = g.GameObject()
+        start = Mock()
 
-        self.assertTrue(enemy.take_damage(enemy.max_health / 2))
-        self.assertEqual(renderer.width, 12)
-        self.assertEqual(fill.position, g.Vec2(-6, 0))
-        obj.world_position += g.Vec2(32, 32)
-        renderer.sync()
-        drawable = renderer.drawable
-        self.assertEqual(drawable.x - drawable.anchor_x, obj.world_position.x - 12)
-        self.assertEqual(
-            drawable.x - drawable.anchor_x + drawable.width, obj.world_position.x
+        move_right = PlannedAction(
+            first,
+            "move",
+            g.Vec2(0, 0),
+            g.Vec2(32, 0),
+            start,
         )
-        self.assertEqual(drawable.y, obj.world_position.y + 22)
+        move_left = PlannedAction(
+            second,
+            "move",
+            g.Vec2(32, 0),
+            g.Vec2(0, 0),
+            start,
+        )
+        separate_move = PlannedAction(
+            second,
+            "move",
+            g.Vec2(96, 0),
+            g.Vec2(64, 0),
+            start,
+        )
+        first_attack = PlannedAction(
+            first,
+            "ranged",
+            g.Vec2(),
+            g.Vec2(),
+            start,
+            (target,),
+        )
+        second_attack = PlannedAction(
+            second,
+            "melee",
+            g.Vec2(64, 0),
+            g.Vec2(64, 0),
+            start,
+            (target,),
+        )
+
+        self.assertTrue(move_right.conflicts_with(move_left))
+        self.assertFalse(move_right.conflicts_with(separate_move))
+        self.assertTrue(first_attack.conflicts_with(second_attack))
+
+    def test_non_conflicting_actions_start_simultaneously(self) -> None:
+        scene = self._load_scene()
+        player = scene.require_child("player").require_component(Player)
+        enemy = scene.require_child("enemies").get_children()[0].require_component(Enemy)
+        turns = scene.require_child("game").require_component(TurnController)
+        player_origin = player.game_object.world_position.copy()
+        enemy_origin = enemy.game_object.world_position.copy()
+        player_action = PlannedAction(
+            player.game_object,
+            "move",
+            player_origin,
+            player_origin + g.Vec2(32, 0),
+            lambda: (
+                player.game_object.animate()
+                .to(0.25, x=player.game_object.x + 32)
+                .start()
+            ),
+        )
+        enemy_action = PlannedAction(
+            enemy.game_object,
+            "move",
+            enemy_origin,
+            enemy_origin + g.Vec2(-32, 0),
+            lambda: (
+                enemy.game_object.animate()
+                .to(0.25, x=enemy.game_object.x - 32)
+                .start()
+            ),
+        )
+
+        with (
+            patch.object(player, "requested_step", return_value=(1, 0)),
+            patch.object(player, "plan_move", return_value=player_action),
+            patch.object(turns, "_plan_enemies", return_value=(enemy_action,)),
+        ):
+            turns.update(0)
+
+        self.assertEqual(turns.turn, "actions")
+        self.assertTrue(turns._player_turn_handle.running)
+        self.assertTrue(turns._enemy_turn_handles[0].running)
+        self.assertEqual(len(turns._turn_handles), 2)
+
+    def test_conflicting_actions_keep_enemy_turn_ordered(self) -> None:
+        scene = self._load_scene()
+        player = scene.require_child("player").require_component(Player)
+        enemy = scene.require_child("enemies").get_children()[0].require_component(Enemy)
+        turns = scene.require_child("game").require_component(TurnController)
+        player_origin = player.game_object.world_position.copy()
+        enemy_origin = enemy.game_object.world_position.copy()
+        player_action = PlannedAction(
+            player.game_object,
+            "move",
+            player_origin,
+            player_origin + g.Vec2(32, 0),
+            lambda: player.game_object.animate().wait(0.25).start(),
+        )
+        enemy_action = PlannedAction(
+            enemy.game_object,
+            "melee",
+            enemy_origin,
+            enemy_origin,
+            lambda: enemy.game_object.animate().wait(0.25).start(),
+            (player.game_object,),
+        )
+
+        with (
+            patch.object(player, "requested_step", return_value=(1, 0)),
+            patch.object(player, "plan_move", return_value=player_action),
+            patch.object(
+                turns,
+                "_plan_enemies",
+                side_effect=[(enemy_action,), (enemy_action,)],
+            ),
+        ):
+            turns.update(0)
+            self.assertTrue(turns._player_turn_handle.running)
+            self.assertEqual(turns._enemy_turn_handles, ())
+            self.assertTrue(turns._enemy_turn_pending)
+
+            self._advance_scene(scene, 1, 0.25)
+            turns.update(0)
+
+        self.assertFalse(turns._enemy_turn_pending)
+        self.assertTrue(turns._enemy_turn_handles[0].running)
+        self.assertEqual(turns.turn, "enemies")
+
+    def test_health_bar_segments_show_maximum_and_remaining_lives(
+        self,
+    ) -> None:
+        obj = g.GameObject()
+        enemy = obj.add_component(Enemy())
+        enemy.max_health = 3
+        enemy.health = 2.5
+        enemy.on_ready()
+        bar = obj.require_child("health_bar")
+        background = bar.require_component(g.RectRenderer)
+        first, second, third = bar.get_children()
+        first_renderer = first.require_component(g.RectRenderer)
+        second_renderer = second.require_component(g.RectRenderer)
+        third_renderer = third.require_component(g.RectRenderer)
+
+        self.assertEqual(background.color, (100, 100, 100, 255))
+        self.assertEqual((background.width, background.height), (24, 4))
+        self.assertAlmostEqual(first_renderer.width, 20 / 3)
+        self.assertAlmostEqual(second_renderer.width, 20 / 3)
+        self.assertAlmostEqual(third_renderer.width, 10 / 3)
+        self.assertAlmostEqual(first.position.x, -23 / 3)
+        self.assertAlmostEqual(second.position.x, 0)
+        self.assertAlmostEqual(third.position.x, 6)
+        self.assertTrue(enemy.take_damage(0.5))
+        self.assertEqual(third_renderer.width, 0)
         self.assertFalse(enemy.take_damage(0))
         for invalid in (-1, float("nan"), float("inf")):
             with self.subTest(damage=invalid), self.assertRaises(ValueError):
@@ -267,6 +420,7 @@ class LabyrinthTests(unittest.TestCase):
         enemy.on_ready()
         self.assertIs(obj.require_child("health_bar"), bar)
         self.assertEqual(len(obj.get_children()), 1)
+        self.assertEqual(len(bar.get_children()), 3)
 
     def test_enemies_avoid_occupied_cells_and_walls(self) -> None:
         scene = self._load_scene()
@@ -361,7 +515,7 @@ class LabyrinthTests(unittest.TestCase):
 
         with (
             patch.object(player, "requested_step", return_value=(1, 0)),
-            patch.object(player, "try_move", return_value=False),
+            patch.object(player, "plan_move", return_value=None),
         ):
             turns.update(0)
         chest.update(0)
@@ -369,9 +523,17 @@ class LabyrinthTests(unittest.TestCase):
         self.assertIs(scene.gui.current, dialogue)
         self.assertFalse(chest_object.is_deleted)
 
+        action = PlannedAction(
+            player.game_object,
+            "move",
+            player.game_object.world_position.copy(),
+            player.game_object.world_position + g.Vec2(32, 0),
+            lambda: player.game_object.animate().wait(0).start(),
+        )
         with (
             patch.object(player, "requested_step", return_value=(1, 0)),
-            patch.object(player, "try_move", return_value=True),
+            patch.object(player, "plan_move", return_value=action),
+            patch.object(turns, "_plan_enemies", return_value=()),
         ):
             turns.update(0)
         chest.update(0)

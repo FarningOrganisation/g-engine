@@ -1607,6 +1607,7 @@ class ImGuiEditor(
             tuple[Path, ...],
             tuple[Path, ...],
         ] | None = None
+        self._asset_file_stamps: dict[Path, tuple[int, int]] = {}
         self._selected_asset: Path | None = None
         self._pending_asset_delete: tuple[
             Path,

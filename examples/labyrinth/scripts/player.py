@@ -1,9 +1,9 @@
 """Player game behavior."""
 
 import g
-from typing import Optional
 from g import Script, scene_component
 
+from scripts.actions import PlannedAction
 from scripts.enemy import Enemy
 from scripts.grid import GRID_SIZE, GridStep, is_walkable
 
@@ -24,6 +24,7 @@ class Player(Script):
         self.sprite_renderer = self.require_component(g.SpriteRenderer)
         self.sword = self.require_child("sword_player")
         self.sword_renderer = self.sword.require_component(g.SpriteRenderer)
+        self.shoes_renderer = self.require_child("shoes").require_component(g.SpriteRenderer)
         self.items: list[g.DataAsset] = []
 
     def collect_item(self, item: g.DataAsset) -> None:
@@ -75,10 +76,10 @@ class Player(Script):
                 return step
         return None
 
-    def try_move(self, step: GridStep) -> Optional[g.AnimationHandle]:
-        """Attack an enemy or move one cell, returning whether a turn was used."""
+    def plan_move(self, step: GridStep) -> PlannedAction | None:
+        """Plan a move or melee attack without starting its animation."""
         step_x, step_y = step
-        current = self.game_object.world_position
+        current = self.game_object.world_position.copy()
         destination = current + g.Vec2(
             step_x * GRID_SIZE,
             step_y * GRID_SIZE,
@@ -86,12 +87,6 @@ class Player(Script):
         if not is_walkable(self.game_object, destination):
             return None
 
-        self.game_object.rotation = {
-            (0, 1): -90,
-            (0, -1): 90,
-            (-1, 0): 180,
-            (1, 0): 0,
-        }[step]
         for obj in self.scene.get_children(recursive=True):
             if not obj.enabled_in_hierarchy or obj.world_position != destination:
                 continue
@@ -99,16 +94,52 @@ class Player(Script):
             if enemy is not None and enemy.enabled and enemy.is_alive:
                 if not self.has_sword:
                     return None
-                return self._melee_attack(enemy)
-                
+                return PlannedAction(
+                    actor=self.game_object,
+                    kind="melee",
+                    origin=current,
+                    destination=current.copy(),
+                    targets=(enemy.game_object,),
+                    _start=lambda: self._start_melee_attack(enemy),
+                )
 
-        self.sprite_renderer.flip_y = not self.sprite_renderer.flip_y
-        return self.game_object.animate().to(0.25, world_position=destination).start()
+        def start_move() -> g.AnimationHandle:
+            self.game_object.rotation = {
+                (0, 1): -90,
+                (0, -1): 90,
+                (-1, 0): 180,
+                (1, 0): 0,
+            }[step]
+            self.sprite_renderer.flip_y = not self.sprite_renderer.flip_y
+            self.shoes_renderer.flip_y = self.sprite_renderer.flip_y
+            return (
+                self.game_object.animate()
+                .to(0.25, world_position=destination)
+                .start()
+            )
 
-    def _melee_attack(
+        return PlannedAction(
+            actor=self.game_object,
+            kind="move",
+            origin=current,
+            destination=destination,
+            _start=start_move,
+        )
+
+    def try_move(self, step: GridStep) -> g.AnimationHandle | None:
+        """Plan and immediately start one move or melee attack."""
+        action = self.plan_move(step)
+        return action.start() if action is not None else None
+
+    def _start_melee_attack(
         self,
         enemy: Enemy,
     ) -> g.AnimationHandle:
+        step = enemy.game_object.world_position - self.game_object.world_position
+        if abs(step.x) >= abs(step.y):
+            self.game_object.rotation = 0 if step.x > 0 else 180
+        else:
+            self.game_object.rotation = -90 if step.y > 0 else 90
         start_rotation = self.sword.rotation
         rotation_angle = 30
         sword_animation = (

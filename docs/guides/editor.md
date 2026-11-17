@@ -161,6 +161,11 @@ The panel supports:
 - Image previews and dimensions
 - Opening scenes and scripts
 
+The editor polls project assets for external changes. Overwriting an existing
+image invalidates its cached resource and reloads the current scene preview,
+preserving Edit or Play mode so sprites, tiles, animations, and UI references
+use the updated image.
+
 Resource fields use an asset picker rather than arbitrary external paths.
 Referenced resources therefore remain portable below the project asset root.
 The picker opens a focused browser that shares the main Assets UI for search,
