@@ -1,0 +1,67 @@
+{
+  "format": "g.prefab",
+  "version": 2,
+  "prefab_id": "ddda5a1e-b8b4-4fc2-9383-4b37436f7909",
+  "revision": 1,
+  "kind": "game_object",
+  "template": {
+    "id": "736a7be9-fa21-42c4-8f80-8aacd0b73344",
+    "type": "g.game_object",
+    "name": "ghost",
+    "enabled": true,
+    "visible": true,
+    "z_index": 5,
+    "render_behind_parent": false,
+    "offset_x": 0,
+    "offset_y": 0,
+    "scale_x": 1,
+    "scale_y": 1,
+    "opacity": 255,
+    "transform": {
+      "position": {
+        "$vec2": [
+          176.0,
+          80.0
+        ]
+      },
+      "rotation": 0.0,
+      "scale": [
+        1.0,
+        1.0
+      ]
+    },
+    "speed": {
+      "$vec2": [
+        0,
+        0
+      ]
+    },
+    "properties": {},
+    "script_properties": {},
+    "components": [
+      {
+        "type": "g.sprite_renderer",
+        "properties": {
+          "image": "sprites/ghost.png",
+          "opacity": 255,
+          "visible": true,
+          "screen_space": false,
+          "enabled": true
+        },
+        "template_id": "bfe85171-bc06-4a31-ab61-68703165d234"
+      },
+      {
+        "type": "enemy.Enemy",
+        "properties": {
+          "enabled": true,
+          "max_health": 2.0,
+          "health": 2.0,
+          "attack_damage": 0.5
+        },
+        "template_id": "92ba1ff4-f7a7-4f4e-a4d2-d107e6adfcf6"
+      }
+    ],
+    "children": [],
+    "template_id": "109441cf-7e9d-42f0-807c-e1e8fcbd1847"
+  }
+}

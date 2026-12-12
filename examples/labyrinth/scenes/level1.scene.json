@@ -76,7 +76,7 @@
               "name": null,
               "tags": [],
               "properties": {
-                "property": "wall"
+                "type": "wall"
               },
               "collision": {
                 "type": "rectangle",
@@ -91,7 +91,15 @@
               "name": null,
               "tags": [],
               "properties": {
-                "property": "floor"
+                "type": "floor"
+              }
+            },
+            {
+              "id": 2,
+              "name": null,
+              "tags": [],
+              "properties": {
+                "type": "exit"
               }
             }
           ]
@@ -644,7 +652,53 @@
             0
           ]
         }
-      ]
+      ],
+      "tileset": {
+        "type": "images",
+        "id": "8a92b1df-a5fb-4aef-8678-d25b41a9c6b5",
+        "name": "Images",
+        "first_gid": 0,
+        "images": [
+          "sprites/floor.png",
+          "sprites/wall.png",
+          "sprites/stair.png"
+        ],
+        "tile_count": 3,
+        "properties": {},
+        "tiles": [
+          {
+            "id": 1,
+            "name": null,
+            "tags": [],
+            "properties": {
+              "type": "wall"
+            },
+            "collision": {
+              "type": "rectangle",
+              "x": 0,
+              "y": 0,
+              "width": null,
+              "height": null
+            }
+          },
+          {
+            "id": 0,
+            "name": null,
+            "tags": [],
+            "properties": {
+              "type": "floor"
+            }
+          },
+          {
+            "id": 2,
+            "name": null,
+            "tags": [],
+            "properties": {
+              "type": "exit"
+            }
+          }
+        ]
+      }
     },
     {
       "type": "object",

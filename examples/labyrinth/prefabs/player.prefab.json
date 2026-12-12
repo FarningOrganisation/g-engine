@@ -1,0 +1,179 @@
+{
+  "format": "g.prefab",
+  "version": 2,
+  "prefab_id": "98c7478b-182c-48f8-ab44-02ae88eee425",
+  "revision": 1,
+  "kind": "game_object",
+  "template": {
+    "id": "81b64e13-b23c-474e-aff7-1159ef1c3ffe",
+    "type": "g.game_object",
+    "name": "player",
+    "enabled": true,
+    "visible": true,
+    "z_index": 8,
+    "render_behind_parent": false,
+    "offset_x": 0,
+    "offset_y": 0,
+    "scale_x": 1,
+    "scale_y": 1,
+    "opacity": 255,
+    "transform": {
+      "position": {
+        "$vec2": [
+          48.0,
+          48.0
+        ]
+      },
+      "rotation": -90.0,
+      "scale": [
+        1.0,
+        1.0
+      ]
+    },
+    "speed": {
+      "$vec2": [
+        0,
+        0
+      ]
+    },
+    "properties": {},
+    "script_properties": {},
+    "components": [
+      {
+        "type": "g.sprite_renderer",
+        "properties": {
+          "image": "sprites/player.png",
+          "opacity": 255,
+          "visible": true,
+          "screen_space": false,
+          "enabled": true
+        },
+        "template_id": "ed38a204-56f9-4c99-a4ff-3881c9329199"
+      },
+      {
+        "type": "player.Player",
+        "properties": {
+          "enabled": true,
+          "max_health": 3.0,
+          "health": 3.0,
+          "attack_damage": 1.0
+        },
+        "template_id": "15cf1130-3c14-46c5-8fe7-4af92c0daa54"
+      },
+      {
+        "type": "g.camera_follow",
+        "properties": {
+          "offset_x": 0.0,
+          "offset_y": 0.0,
+          "smoothing": 10.0,
+          "zoom": 3.0,
+          "enabled": true
+        },
+        "template_id": "a48b46d1-9dac-47ce-80dc-db511c8b0f6d"
+      }
+    ],
+    "children": [
+      {
+        "id": "4156329f-bdc1-43a4-9c06-011d34657110",
+        "type": "g.game_object",
+        "name": "sword_player",
+        "enabled": true,
+        "visible": true,
+        "z_index": 7,
+        "render_behind_parent": true,
+        "offset_x": 0,
+        "offset_y": 0,
+        "scale_x": 1,
+        "scale_y": 1,
+        "opacity": 255,
+        "transform": {
+          "position": {
+            "$vec2": [
+              0.0,
+              0.0
+            ]
+          },
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        },
+        "speed": {
+          "$vec2": [
+            0,
+            0
+          ]
+        },
+        "properties": {},
+        "script_properties": {},
+        "components": [
+          {
+            "type": "g.sprite_renderer",
+            "properties": {
+              "image": "sprites/sword_player.png",
+              "opacity": 255,
+              "visible": false,
+              "screen_space": false,
+              "enabled": true
+            },
+            "template_id": "289e2c2d-d583-482a-a43b-0d5822d88313"
+          }
+        ],
+        "children": [],
+        "template_id": "89bc0773-76d1-43c3-889e-74953f600be0"
+      },
+      {
+        "id": "52ba6e80-3d2d-4b28-8b2b-f078932f187f",
+        "type": "g.game_object",
+        "name": "shoes",
+        "enabled": true,
+        "visible": true,
+        "z_index": 6,
+        "render_behind_parent": true,
+        "offset_x": 0,
+        "offset_y": 0,
+        "scale_x": 1,
+        "scale_y": 1,
+        "opacity": 255,
+        "transform": {
+          "position": {
+            "$vec2": [
+              0,
+              0
+            ]
+          },
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ]
+        },
+        "speed": {
+          "$vec2": [
+            0,
+            0
+          ]
+        },
+        "properties": {},
+        "script_properties": {},
+        "components": [
+          {
+            "type": "g.sprite_renderer",
+            "properties": {
+              "image": "sprites/player_shoes.png",
+              "opacity": 255,
+              "visible": true,
+              "screen_space": false,
+              "enabled": true
+            },
+            "template_id": "9301a422-dd4f-431f-a1b9-e9cbc85ccd20"
+          }
+        ],
+        "children": [],
+        "template_id": "9877e81c-5b00-49d8-9ca3-ab10c31b4514"
+      }
+    ],
+    "template_id": "208845ad-257c-4784-b6e7-985f640199c6"
+  }
+}

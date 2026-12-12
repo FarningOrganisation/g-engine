@@ -14,3 +14,5 @@ def is_walkable(game_object: g.GameObject, position: g.Vec2) -> bool:
     if tile is None or tile.collision is not None:
         return False
     return tile.properties.get("type") != "wall"
+
+

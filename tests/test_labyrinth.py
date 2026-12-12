@@ -22,7 +22,9 @@ class LabyrinthTests(unittest.TestCase):
     def _load_scene(self) -> g.Scene:
         game = g.Game(800, 600, asset_root=ROOT)
         return g.SceneSerializer().load(
-            game, ROOT / "labyrinth.scene.json", asset_root=ROOT
+            game,
+            ROOT / "scenes" / "level1.scene.json",
+            asset_root=ROOT,
         )
 
     def _advance_scene(
@@ -126,7 +128,7 @@ class LabyrinthTests(unittest.TestCase):
         destination = origin + g.Vec2(32, 0)
         enemy_object.world_position = destination
         bar = enemy_object.require_child("health_bar")
-        fill = bar.require_child("fill")
+        segments = bar.get_children()
 
         with (
             patch.object(
@@ -148,7 +150,7 @@ class LabyrinthTests(unittest.TestCase):
             self.assertEqual(player.game_object.world_position, origin)
             self.assertTrue(enemy_object.is_deleted)
             self.assertTrue(bar.is_deleted)
-            self.assertTrue(fill.is_deleted)
+            self.assertTrue(all(segment.is_deleted for segment in segments))
             self.assertFalse(enemy.take_damage())
             self.assertEqual(turns.move_count, 1)
 
@@ -475,7 +477,7 @@ class LabyrinthTests(unittest.TestCase):
         game = g.Game(800, 600, asset_root=ROOT)
         scene = g.SceneSerializer().load(
             game,
-            ROOT / "labyrinth.scene.json",
+            ROOT / "scenes" / "level1.scene.json",
             asset_root=ROOT,
         )
         chest_object = scene.require_child("chest")
