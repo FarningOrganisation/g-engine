@@ -2,20 +2,50 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from math import atan2, cos, degrees, isfinite, radians, sin
-from typing import TYPE_CHECKING, Any, TypeAlias, TypeVar
+from typing import TYPE_CHECKING, Any, TypeAlias, TypeVar, cast
 
 from .behaviours import AnimationBuilder, Behaviour
+from .component_fields import (
+    ComponentField,
+    ComponentReference,
+    component_ref,
+)
 from .geometry import BoxGeometry, CircleGeometry
 from .math import Vec2
 
 if TYPE_CHECKING:
-    from .components import Collider, Component, Renderer
+    from .components import (
+        Area,
+        BehaviourRunner,
+        CircleRenderer,
+        Collider,
+        Component,
+        LineRenderer,
+        NetworkClient,
+        NetworkedGameObject,
+        ParticleEffect,
+        PointLight2D,
+        PolygonRenderer,
+        RectRenderer,
+        Renderer,
+        RepeatingImageRenderer,
+        ShadowOccluder2D,
+        SpriteAnimator,
+        SpriteRenderer,
+        Spline,
+        SpotLight2D,
+        TextRenderer,
+        TileRenderer,
+        TrailRenderer,
+        TriangleRenderer,
+    )
+    from .navigation import NavigationAgent, NavigationObstacle
     from .physics import (
         BodyType,
         PhysicsBody,
         CollisionContact,
     )
-    from .scripts import PlatformerMotor, TopDownMotor
+    from .scripts import CameraFollow, PlatformerMotor, TopDownMotor
     from .scene import ObjectLayer, Scene
     from .shader import Shader
     from .tilemap import TileCell, TileContact, TileDefinition, TileLayer
@@ -27,6 +57,12 @@ CollisionHandler = Callable[["CollisionContact"], None]
 OverlapHandler = Callable[["GameObject"], None]
 ContactEvent = TypeVar("ContactEvent", "CollisionContact", "GameObject")
 TileCollisionHandler = Callable[["TileContact"], None]
+
+
+def _component_type(module_name: str, name: str) -> type[Any]:
+    from importlib import import_module
+
+    return getattr(import_module(module_name), name)
 
 
 class Node:
@@ -462,6 +498,88 @@ class GameObject(Node):
         render_behind_parent: Whether renderers draw before their parent.
     """
 
+    area: ComponentReference[Area] = component_ref(
+        lambda: _component_type("g.components", "Area")
+    )
+    behaviour_runner: ComponentReference[BehaviourRunner] = component_ref(
+        lambda: _component_type("g.components", "BehaviourRunner")
+    )
+    camera_follow: ComponentReference[CameraFollow] = component_ref(
+        lambda: _component_type("g.scripts", "CameraFollow")
+    )
+    circle: ComponentReference[CircleRenderer] = component_ref(
+        lambda: _component_type("g.components", "CircleRenderer")
+    )
+    collider: ComponentReference[Collider] = component_ref(
+        lambda: _component_type("g.components", "Collider")
+    )
+    line: ComponentReference[LineRenderer] = component_ref(
+        lambda: _component_type("g.components", "LineRenderer")
+    )
+    network_client: ComponentReference[NetworkClient] = component_ref(
+        lambda: _component_type("g.components", "NetworkClient")
+    )
+    networked: ComponentReference[NetworkedGameObject] = component_ref(
+        lambda: _component_type("g.components", "NetworkedGameObject")
+    )
+    navigation: ComponentReference[NavigationAgent] = component_ref(
+        lambda: _component_type("g.navigation", "NavigationAgent")
+    )
+    obstacle: ComponentReference[NavigationObstacle] = component_ref(
+        lambda: _component_type("g.navigation", "NavigationObstacle")
+    )
+    particles: ComponentReference[ParticleEffect] = component_ref(
+        lambda: _component_type("g.components", "ParticleEffect")
+    )
+    platformer_motor: ComponentReference[PlatformerMotor] = component_ref(
+        lambda: _component_type("g.scripts", "PlatformerMotor")
+    )
+    point_light: ComponentReference[PointLight2D] = component_ref(
+        lambda: _component_type("g.components", "PointLight2D")
+    )
+    polygon: ComponentReference[PolygonRenderer] = component_ref(
+        lambda: _component_type("g.components", "PolygonRenderer")
+    )
+    rect: ComponentReference[RectRenderer] = component_ref(
+        lambda: _component_type("g.components", "RectRenderer")
+    )
+    repeating_image: ComponentReference[RepeatingImageRenderer] = component_ref(
+        lambda: _component_type("g.components", "RepeatingImageRenderer")
+    )
+    shadow_occluder: ComponentReference[ShadowOccluder2D] = component_ref(
+        lambda: _component_type("g.components", "ShadowOccluder2D")
+    )
+    sprite: ComponentReference[SpriteRenderer] = component_ref(
+        lambda: _component_type("g.components", "SpriteRenderer")
+    )
+    animator: ComponentReference[SpriteAnimator] = component_ref(
+        lambda: _component_type("g.components", "SpriteAnimator")
+    )
+    spline: ComponentReference[Spline] = component_ref(
+        lambda: _component_type("g.components", "Spline")
+    )
+    spot_light: ComponentReference[SpotLight2D] = component_ref(
+        lambda: _component_type("g.components", "SpotLight2D")
+    )
+    text: ComponentReference[TextRenderer] = component_ref(
+        lambda: _component_type("g.components", "TextRenderer")
+    )
+    tiles: ComponentReference[TileRenderer] = component_ref(
+        lambda: _component_type("g.components", "TileRenderer")
+    )
+    top_down_motor: ComponentReference[TopDownMotor] = component_ref(
+        lambda: _component_type("g.scripts", "TopDownMotor")
+    )
+    trail: ComponentReference[TrailRenderer] = component_ref(
+        lambda: _component_type("g.components", "TrailRenderer")
+    )
+    triangle: ComponentReference[TriangleRenderer] = component_ref(
+        lambda: _component_type("g.components", "TriangleRenderer")
+    )
+    body: ComponentReference[PhysicsBody] = component_ref(
+        lambda: _component_type("g.physics", "PhysicsBody")
+    )
+
     def __init__(
         self,
         x: float = 0,
@@ -490,6 +608,10 @@ class GameObject(Node):
             layer=layer,
         )
         self._components: list[Component] = []
+        self._component_field_values: dict[
+            ComponentField[Any],
+            Component,
+        ] = {}
         self._scene: Scene | None = None
         self._layer: ObjectLayer | None = None
         self._deleting = False
@@ -546,39 +668,82 @@ class GameObject(Node):
     @property
     def components(self) -> tuple[Component, ...]:
         """Attached components as an immutable snapshot."""
+        self._ensure_declared_components()
         return tuple(self._components)
+
+    def _component_fields(self) -> tuple[ComponentField[Any], ...]:
+        declarations: dict[str, ComponentField[Any]] = {}
+        for owner in reversed(type(self).__mro__):
+            for name, value in vars(owner).items():
+                if isinstance(value, ComponentField):
+                    declarations[name] = value
+                else:
+                    declarations.pop(name, None)
+        return tuple(declarations.values())
+
+    def _resolve_component_field(
+        self,
+        field: ComponentField[ComponentType],
+    ) -> ComponentType:
+        existing = self._component_field_values.get(field)
+        if existing is not None:
+            return cast(ComponentType, existing)
+        component = field.create()
+        self.add_component(component)
+        self._component_field_values[field] = component
+        return component
+
+    def _ensure_declared_components(self) -> None:
+        initial_components = tuple(self._components)
+        initial_values = dict(self._component_field_values)
+        try:
+            for field in self._component_fields():
+                self._resolve_component_field(field)
+        except Exception:
+            added = [
+                component
+                for component in self._components
+                if component not in initial_components
+            ]
+            self._rollback_components(added)
+            self._component_field_values = initial_values
+            raise
 
     @property
     def width(self) -> float:
         """Width of the collider, or zero if no collider is attached."""
-        if self.collider:
-            return self.collider.width
-        else:
-            return 0
+        from .components import Collider
+
+        collider = self.get_component(Collider)
+        return 0 if collider is None else collider.width
 
     @width.setter
-    def width(self, value):
+    def width(self, value: float) -> None:
         """Set collider width; raises if no collider is attached."""
-        if self.collider:
-            self.collider.width = value
-        else:
+        from .components import Collider
+
+        collider = self.get_component(Collider)
+        if collider is None:
             raise Exception("The GameObject has no collider component.")
+        collider.width = value
 
     @property
     def height(self) -> float:
         """Height of the collider, or zero if no collider is attached."""
-        if self.collider:
-            return self.collider.height
-        else:
-            return 0
+        from .components import Collider
+
+        collider = self.get_component(Collider)
+        return 0 if collider is None else collider.height
 
     @height.setter
-    def height(self, value):
+    def height(self, value: float) -> None:
         """Set collider height; raises if no collider is attached."""
-        if self.collider:
-            self.collider.height = value
-        else:
+        from .components import Collider
+
+        collider = self.get_component(Collider)
+        if collider is None:
             raise Exception("The GameObject has not collider component.")
+        collider.height = value
 
     def add_component(self, component: ComponentType) -> ComponentType:
         """Attach a component and any eligible automatic dependencies.
@@ -991,6 +1156,13 @@ class GameObject(Node):
             )
         return component
 
+    def __getitem__(
+        self,
+        component_type: type[ComponentType],
+    ) -> ComponentType:
+        """Return a required component through typed bracket access."""
+        return self.require_component(component_type)
+
     @property
     def renderers(self) -> tuple[Renderer, ...]:
         """Attached renderer components as an immutable snapshot."""
@@ -1023,20 +1195,6 @@ class GameObject(Node):
         for renderer in renderers:
             renderer.shader = value
 
-    @property
-    def collider(self) -> Collider | None:
-        """Attached collider, if present."""
-        from .components import Collider
-
-        return self.get_component(Collider)
-
-    @property
-    def body(self) -> PhysicsBody | None:
-        """Attached physics body, if present."""
-        from .physics import PhysicsBody
-
-        return self.get_component(PhysicsBody)
-
     def teleport(
         self,
         x: float,
@@ -1054,7 +1212,9 @@ class GameObject(Node):
             y: New world-space vertical coordinate.
             angle: Optional clockwise world rotation in degrees.
         """
-        body = self.body
+        from .physics import PhysicsBody
+
+        body = self.get_component(PhysicsBody)
         if body is not None:
             body.teleport(x, y, angle)
             return
@@ -1145,15 +1305,19 @@ class GameObject(Node):
 
     def contains_point(self, x: float, y: float) -> bool:
         """Return whether the object's collider contains a world-space point."""
-        collider = self.collider
+        from .components import Collider
+
+        collider = self.get_component(Collider)
         return collider is not None and collider.contains_point(x, y)
 
     def overlaps(self, other: GameObject) -> bool:
         """Return whether this object's first collider overlaps another's."""
         if not isinstance(other, GameObject):
             raise TypeError("other must be a GameObject")
-        first = self.collider
-        second = other.collider
+        from .components import Collider
+
+        first = self.get_component(Collider)
+        second = other.get_component(Collider)
         return (
             self is not other
             and first is not None
@@ -1168,8 +1332,10 @@ class GameObject(Node):
 
         if not isinstance(other, GameObject):
             raise TypeError("other must be a GameObject")
-        first = self.collider
-        second = other.collider
+        from .components import Collider
+
+        first = self.get_component(Collider)
+        second = other.get_component(Collider)
         if (
             self is other
             or first is None
@@ -1721,7 +1887,6 @@ class GameObject(Node):
                 allow_double_jump=allow_double_jump,
             )
         )
-
     def _ensure_renderer_collider(self) -> None:
         """Add a collider inferred from this object's renderer when absent."""
         from .components import Collider, CircleRenderer, RectRenderer, SpriteRenderer
@@ -1769,3 +1934,31 @@ class GameObject(Node):
         if animator is None:
             raise AttributeError("game object has no animator")
         animator.state = state
+
+
+from .components import (
+    Area,
+    BehaviourRunner,
+    CircleRenderer,
+    Collider,
+    LineRenderer,
+    NetworkClient,
+    NetworkedGameObject,
+    ParticleEffect,
+    PointLight2D,
+    PolygonRenderer,
+    RectRenderer,
+    RepeatingImageRenderer,
+    ShadowOccluder2D,
+    SpriteAnimator,
+    SpriteRenderer,
+    Spline,
+    SpotLight2D,
+    TextRenderer,
+    TileRenderer,
+    TrailRenderer,
+    TriangleRenderer,
+)
+from .navigation import NavigationAgent, NavigationObstacle
+from .physics import PhysicsBody
+from .scripts import CameraFollow, PlatformerMotor, TopDownMotor

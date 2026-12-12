@@ -194,7 +194,7 @@ class PlatformerMotor(Script):
             or not body.enabled
         ):
             return
-        collider = owner.collider
+        collider = owner.get_component(Collider)
         if collider is None:
             raise RuntimeError("platformer motor needs a collider")
         current_x, current_y = body.velocity

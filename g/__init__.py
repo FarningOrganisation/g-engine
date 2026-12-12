@@ -25,6 +25,7 @@ from .behaviours import (
 	animation_sequence,
 )
 from .camera import Camera
+from .component_fields import component, component_ref
 from .render_stats import RenderStats
 from .components import (
 	Area,
@@ -347,6 +348,8 @@ __all__ = [
 	"ColorTileSet",
 	"Component",
 	"ComponentRequirement",
+	"component",
+	"component_ref",
 	"CollisionTarget",
 	"Ease",
 	"DashPattern",

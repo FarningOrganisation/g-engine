@@ -25,6 +25,64 @@ Use `get_component` for optional lookup and `require_component` when absence
 should be an error. Ordinary hierarchy and transforms belong to `Node`;
 gameplay-specific data belongs to `GameObject`.
 
+## Composing objects from components
+
+Pass component instances directly to `Game.add()` to create and attach a
+one-off object:
+
+```python
+ball = game.add(
+    g.CircleRenderer(10, g.colors.WHITE),
+    g.Collider(shape="circle", radius=10),
+    g.PhysicsBody(gravity_scale=0),
+    x=400,
+    y=300,
+)
+
+ball.circle.color = g.colors.RED
+ball.collider.elasticity = 1
+ball.body.velocity = g.Vec2(200, 200)
+```
+
+The direct properties return the attached component instances themselves.
+They are typed, so editors can complete component attributes and methods.
+Accessing a direct property when that component is absent raises
+`LookupError`. Use `get_component()` when absence is expected:
+
+```python
+area = ball.get_component(g.Area)
+if area is not None:
+    area.on_enter(handle_overlap)
+```
+
+For a reusable object type, declare components with `g.component()`:
+
+```python
+class Ball(g.GameObject):
+    circle = g.component(
+        g.CircleRenderer,
+        radius=10,
+        color=g.colors.WHITE,
+    )
+    collider = g.component(
+        g.Collider,
+        shape="circle",
+        radius=10,
+    )
+    body = g.component(g.PhysicsBody, gravity_scale=0)
+
+
+ball = game.add(Ball(400, 300))
+ball.body.velocity = g.Vec2(200, 200)
+```
+
+Each `Ball` receives fresh component instances. Declared components attach
+after the object's initializer finishes and before it enters a scene.
+Constructing a component directly in a class body would instead share one
+instance between every object, so class-level component declarations must use
+`g.component()`. Direct construction remains appropriate for variadic
+`Game.add()`.
+
 ## Finding objects at a grid position
 
 For collider-free grid games, filter scene descendants by world position:

@@ -659,4 +659,9 @@ def public_field_names(value_type: type) -> tuple[str, ...]:
         name for name, annotation in get_type_hints(value_type).items()
         if not name.startswith("_") and get_origin(annotation) is not ClassVar
         and not isinstance(getattr(value_type, name, None), property)
+        and not getattr(
+            getattr(value_type, name, None),
+            "__component_descriptor__",
+            False,
+        )
     )

@@ -356,7 +356,9 @@ class GameFactoryTests(unittest.TestCase):
             self.game.add_sprite(60, 60, image, collider=True),
         )
 
-        self.assertTrue(all(item.collider is None for item in visuals))
+        self.assertTrue(
+            all(item.get_component(Collider) is None for item in visuals)
+        )
         self.assertTrue(
             all(isinstance(item.collider, Collider) for item in physical)
         )

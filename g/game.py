@@ -3,11 +3,11 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from os import PathLike
 from pathlib import Path
-from typing import TYPE_CHECKING, TypeAlias, TypeVar, cast
+from typing import TYPE_CHECKING, TypeAlias, TypeVar, cast, overload
 
 import pyglet
 
-from .components import ShapeStyle, SpriteAnimation
+from .components import Component, ShapeStyle, SpriteAnimation
 from .input import Input, Key, Modifiers, MouseButton
 from .geometry import (
     DashPattern,
@@ -375,6 +375,7 @@ class Game:
         """Return top-level game objects from all object layers."""
         return self.scenes.current.objects
 
+    @overload
     def add(
         self,
         game_object: GameObjectType,
@@ -382,24 +383,116 @@ class Game:
         layer: LayerSelector | None = None,
         z_index: int | None = None,
     ) -> GameObjectType:
-        """Attach an existing object to the current scene.
+        """Attach an existing game object to the current scene."""
+        ...
+
+    @overload
+    def add(
+        self,
+        game_object: Component,
+        *components: Component,
+        x: float = 0,
+        y: float = 0,
+        rotation: float = 0,
+        scale_x: float = 1,
+        scale_y: float = 1,
+        scale: float | Vec2 | tuple[float, float] | None = None,
+        visible: bool = True,
+        enabled: bool = True,
+        layer: LayerSelector | None = None,
+        z_index: int | None = None,
+    ) -> GameObject:
+        """Compose and attach a game object from component instances."""
+        ...
+
+    def add(
+        self,
+        game_object: GameObjectType | Component,
+        *components: Component,
+        x: float = 0,
+        y: float = 0,
+        rotation: float = 0,
+        scale_x: float = 1,
+        scale_y: float = 1,
+        scale: float | Vec2 | tuple[float, float] | None = None,
+        visible: bool = True,
+        enabled: bool = True,
+        layer: LayerSelector | None = None,
+        z_index: int | None = None,
+    ) -> GameObjectType | GameObject:
+        """Attach an object or compose one from component instances.
 
         Args:
-            game_object (GameObjectType): Detached object to attach.
+            game_object: Detached object to attach, or the first component for
+                a newly constructed object.
+            components: Additional components for a newly constructed object.
+            x: Initial horizontal position for component composition.
+            y: Initial vertical position for component composition.
+            rotation: Initial rotation for component composition.
             layer (LayerSelector | None): Object layer name or instance; ``None`` selects the default.
             z_index (int | None): Optional drawing order within its layer.
 
         Returns:
-            GameObjectType: The same object, after forwarding attachment to the scene.
+            The attached object.
 
         Raises:
-            ValueError: If the object is already attached or the layer is invalid.
+            TypeError: Arguments mix existing-object and component composition.
+            ValueError: The object, layer, or component requirements are invalid.
         """
-        return self.scenes.current.add(
-            game_object,
-            layer=layer,
-            z_index=z_index,
+        if isinstance(game_object, GameObject):
+            if components:
+                raise TypeError(
+                    "components cannot follow an existing GameObject; "
+                    "declare them on the class or call add_component()"
+                )
+            if (
+                x != 0
+                or y != 0
+                or rotation != 0
+                or scale_x != 1
+                or scale_y != 1
+                or scale is not None
+                or not visible
+                or not enabled
+            ):
+                raise TypeError(
+                    "transform options are only valid when adding components"
+                )
+            return self.scenes.current.add(
+                game_object,
+                layer=layer,
+                z_index=z_index,
+            )
+
+        if not isinstance(game_object, Component):
+            raise TypeError("add expects a GameObject or Component instances")
+        component_values = (game_object, *components)
+        if not all(
+            isinstance(component, Component)
+            for component in component_values
+        ):
+            raise TypeError("all variadic add arguments must be Components")
+        created = GameObject(
+            x,
+            y,
+            rotation=rotation,
+            scale_x=scale_x,
+            scale_y=scale_y,
+            scale=scale,
+            visible=visible,
+            enabled=enabled,
+            z_index=0 if z_index is None else z_index,
         )
+        try:
+            for component in component_values:
+                created.add_component(component)
+            return self.scenes.current.add(
+                created,
+                layer=layer,
+            )
+        except Exception:
+            created._rollback_components(list(created._components))
+            raise
 
     def add_circle(
         self,
