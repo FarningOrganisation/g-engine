@@ -534,6 +534,7 @@ class SceneLoadContext:
     asset_root: Path
     objects: dict[str, GameObject]
     allow_missing_resources: bool = False
+    allow_incomplete_fields: bool = False
 
     def resource_exists(self, value: object) -> bool:
         return self.resource_path(value, must_exist=False).exists()
@@ -1350,7 +1351,7 @@ def _resolve_declared_field(
             raise ValueError("Data Asset reference must be a path string")
         source = DataAssetRef(value)
         if not source:
-            if field.required:
+            if field.required and not context.allow_incomplete_fields:
                 raise ValueError("required Data Asset reference is empty")
             return None, source
         loaded = DataAssetLibrary(context.asset_root).load(
@@ -1363,7 +1364,7 @@ def _resolve_declared_field(
             raise ValueError("asset reference must be a path string")
         source = AssetPath(value)
         if not source:
-            if field.required:
+            if field.required and not context.allow_incomplete_fields:
                 raise ValueError("required asset reference is empty")
             return None, source
         if not context.resource_exists(source):
@@ -1381,7 +1382,7 @@ def _resolve_declared_field(
         return loaders[field.asset_kind](source), source
     if field.reference_kind is not None:
         if value is None:
-            if field.required:
+            if field.required and not context.allow_incomplete_fields:
                 raise ValueError("required scene reference is empty")
             return None, None
         if not isinstance(value, GameObject):
@@ -2795,6 +2796,7 @@ class SceneSerializer:
             Path(asset_root).resolve(),
             {},
             allow_missing_resources,
+            not initialize_components,
         )
         runtime_layers = {}
         scene.layers._clear()

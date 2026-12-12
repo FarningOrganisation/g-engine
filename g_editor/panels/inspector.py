@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from copy import deepcopy
 import json
 from math import hypot, isfinite
@@ -59,6 +61,39 @@ from .base import EditorPanel
 _FLOAT_FIELD_LIMIT = 3.402823466e38
 _INTEGER_FIELD_LIMIT = 2_147_483_647
 _TILE_HANDLE_HIT_RADIUS = 16
+_REQUIRED_FIELD_MESSAGE = "Required field is not assigned"
+
+
+def _validated_field_label(
+    label: str,
+    *,
+    required: bool,
+    missing: bool,
+) -> str:
+    visible, separator, identifier = label.partition("##")
+    if required:
+        visible += " *"
+    if missing:
+        visible += (
+            f" {icons_fontawesome_6.ICON_FA_TRIANGLE_EXCLAMATION}"
+        )
+    return f"{visible}{separator}{identifier}"
+
+
+@contextmanager
+def _field_validation_style(missing: bool) -> Iterator[None]:
+    if missing:
+        imgui.push_style_color(
+            imgui.Col_.border,
+            imgui.ImVec4(1.0, 0.2, 0.2, 1.0),
+        )
+        imgui.push_style_var(imgui.StyleVar_.frame_border_size, 1.0)
+    try:
+        yield
+    finally:
+        if missing:
+            imgui.pop_style_var()
+            imgui.pop_style_color()
 
 
 def _segment_projection(
@@ -3892,24 +3927,27 @@ class InspectorPanel(EditorPanel):
                 if field is not None and field.label
                 else _component_field_label(name)
             )
-            if field is not None and field.required:
-                field_label += " *"
             required_missing = (
                 field is not None
                 and field.is_required_value_missing(value)
             )
+            field_label = _validated_field_label(
+                field_label,
+                required=field.required if field is not None else False,
+                missing=required_missing,
+            )
             if field is not None and field.widget == "font":
-                self._draw_asset_reference_field(
-                    field_label,
-                    value if isinstance(value, str) else "",
-                    f"font:{index}",
-                    kind="font",
-                )
-                if required_missing:
-                    imgui.text_colored(
-                        imgui.ImVec4(1.0, 0.35, 0.3, 1.0),
-                        "Required field is not assigned",
+                imgui.begin_group()
+                with _field_validation_style(required_missing):
+                    self._draw_asset_reference_field(
+                        field_label,
+                        value if isinstance(value, str) else "",
+                        f"font:{index}",
+                        kind="font",
                     )
+                imgui.end_group()
+                if required_missing and imgui.is_item_hovered():
+                    imgui.set_tooltip(_REQUIRED_FIELD_MESSAGE)
                 continue
             if field is not None and (
                 (image_editor and field.widget == "image")
@@ -3932,42 +3970,41 @@ class InspectorPanel(EditorPanel):
             if is_collider and name == "shape":
                 choices = choices or COLLIDER_SHAPES
             imgui.begin_group()
-            if choices:
-                selected = (
-                    choices.index(str(value))
-                    if str(value) in choices
-                    else 0
-                )
-                changed, selected = self._choice_property(
-                    (
-                        f"{field_label}"
-                        f"##component-{index}-{name}"
-                    ),
-                    selected,
-                    list(choices),
-                    tooltip=field.tooltip if field is not None else None,
-                )
-                new_value: JsonValue = choices[selected]
-            else:
-                changed, new_value = self._property_widget(
-                    (
-                        f"{field_label}"
-                        f"##component-{index}-{name}"
-                    ),
-                    value,
-                    f"{index}:{name}",
-                    optional_color_default=optional_color_default,
-                    can_disable_color=can_disable_color,
-                    field=field,
-                )
-            if required_missing:
-                imgui.text_colored(
-                    imgui.ImVec4(1.0, 0.35, 0.3, 1.0),
-                    "Required field is not assigned",
-                )
+            with _field_validation_style(required_missing):
+                if choices:
+                    selected = (
+                        choices.index(str(value))
+                        if str(value) in choices
+                        else 0
+                    )
+                    changed, selected = self._choice_property(
+                        (
+                            f"{field_label}"
+                            f"##component-{index}-{name}"
+                        ),
+                        selected,
+                        list(choices),
+                        tooltip=field.tooltip if field is not None else None,
+                    )
+                    new_value: JsonValue = choices[selected]
+                else:
+                    changed, new_value = self._property_widget(
+                        (
+                            f"{field_label}"
+                            f"##component-{index}-{name}"
+                        ),
+                        value,
+                        f"{index}:{name}",
+                        optional_color_default=optional_color_default,
+                        can_disable_color=can_disable_color,
+                        field=field,
+                    )
             imgui.end_group()
-            if field is not None and field.tooltip and imgui.is_item_hovered():
-                imgui.set_tooltip(field.tooltip)
+            if imgui.is_item_hovered():
+                if required_missing:
+                    imgui.set_tooltip(_REQUIRED_FIELD_MESSAGE)
+                elif field is not None and field.tooltip:
+                    imgui.set_tooltip(field.tooltip)
             if name == "override_collision_filtering" and inherits_filter:
                 imgui.text_disabled("Inherits PhysicsBody filtering")
             if changed:

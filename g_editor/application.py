@@ -73,7 +73,7 @@ from .panel_support import (
     RenameTarget as _RenameTarget,
     TileCollisionDrag,
 )
-from .prefab import PREFAB_SUFFIX
+from .prefab import PREFAB_SUFFIX, PrefabExternalReference
 from .preferences import (
     EditorPreferences,
     ThemePreference,
@@ -112,6 +112,7 @@ from .state import (
     layer_gui_elements,
     position,
     set_position,
+    resolve_editor_asset_root,
     walk_object_records,
     walk_gui_element_records,
 )
@@ -1385,7 +1386,7 @@ class ImGuiEditor(
         preferences_path: Path | None = None,
     ) -> None:
         pyglet.options.dpi_scaling = "stretch"
-        resolved_root = (asset_root or Path.cwd()).resolve()
+        resolved_root = resolve_editor_asset_root(filename, asset_root)
         self.project = ProjectConfig.discover(resolved_root)
         self._trust_store = ProjectTrustStore()
         self._project_trust_pending = False
@@ -1394,7 +1395,7 @@ class ImGuiEditor(
                 self.project.import_scripts()
             else:
                 self._project_trust_pending = True
-        self.state = EditorState(filename, asset_root, modules)
+        self.state = EditorState(filename, resolved_root, modules)
         if self.project is not None and not self._project_trust_pending:
             self.state.sync_script_components()
         self.window = pyglet.window.Window(
@@ -1612,6 +1613,10 @@ class ImGuiEditor(
         self._pending_asset_delete: tuple[
             Path,
             tuple[str, ...],
+        ] | None = None
+        self._pending_prefab_write: tuple[
+            Path,
+            tuple[PrefabExternalReference, ...],
         ] | None = None
         self._selected_asset_directory = self.state.asset_root
         self._asset_clipboard: Path | None = None
@@ -2039,10 +2044,17 @@ class ImGuiEditor(
 
     def _synchronize_startup_window_geometry(self) -> None:
         self.window.switch_to()
-        size = self.window.get_size()
+        self.window.context.update_geometry()
+        scale = self.window.scale
+        framebuffer_width, framebuffer_height = (
+            self.window.get_framebuffer_size()
+        )
+        size = (
+            max(1, round(framebuffer_width / scale)),
+            max(1, round(framebuffer_height / scale)),
+        )
         self.window.set_size(*size)
         self.window.context.update_geometry()
-        self.window.dispatch_event("_on_internal_resize", *size)
 
     def _draw_interface(self) -> None:
         self._shortcut_context = None
@@ -4722,6 +4734,7 @@ class ImGuiEditor(
         self._draw_asset_picker_modal()
         self._draw_create_asset_modal()
         self._draw_create_data_asset_type_modal()
+        self._draw_prefab_external_references_modal()
         opened, _ = imgui.begin_popup_modal(
             "Convert Tiles to GameObject", None,
             _flag(imgui.WindowFlags_.always_auto_resize),
@@ -6117,17 +6130,26 @@ def run_editor(
     asset_root: str | Path | None = None,
     modules: tuple[str, ...] = (),
 ) -> int:
-    scene_path = (
+    requested_path = (
         Path(filename).expanduser().resolve()
         if filename is not None else None
     )
-    resolved_asset_root = (
-        Path(asset_root).expanduser().resolve()
-        if asset_root is not None
-        else scene_path.parent if scene_path is not None else None
+    scene_path = (
+        None
+        if requested_path is not None and requested_path.is_dir()
+        else requested_path
     )
-    if scene_path is not None:
-        os.chdir(scene_path.parent)
+    resolved_asset_root = resolve_editor_asset_root(
+        requested_path,
+        asset_root,
+    )
+    if scene_path is None:
+        project = ProjectConfig.discover(resolved_asset_root)
+        if project is not None and project.export.startup_scene:
+            scene_path = (
+                project.asset_root / project.export.startup_scene
+            ).resolve()
+    os.chdir(resolved_asset_root)
     for module in modules:
         import_module(module)
     preferences_path = editor_config_directory() / "settings.json"
@@ -6156,14 +6178,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "scene",
         nargs="?",
-        help="scene document to open",
+        help="scene document to open, or a project directory",
     )
     parser.add_argument(
         "--assets",
         default=None,
         help=(
             "asset root used for resource paths "
-            "(defaults to the scene directory)"
+            "(defaults to the discovered project root, or the scene "
+            "directory for standalone scenes)"
         ),
     )
     parser.add_argument(

@@ -49,7 +49,7 @@ class PrefabDocument:
         _assign_template_ids(template, prefab_kind)
         _validate_template(template, prefab_kind)
         if prefab_kind == "game_object":
-            _validate_object_references(template)
+            clear_external_object_references(template)
         return cls(
             prefab_id or str(uuid4()),
             revision,
@@ -152,6 +152,111 @@ def instantiate_prefab_record(
         "base": deepcopy(prefab.template),
     }
     return record
+
+
+@dataclass(frozen=True)
+class PrefabExternalReference:
+    path: tuple[str | int, ...]
+    label: str
+    target: str
+
+
+def external_object_references(
+    record: dict[str, JsonValue],
+) -> tuple[PrefabExternalReference, ...]:
+    identifiers = _object_identifiers(record)
+    references: list[PrefabExternalReference] = []
+
+    def visit_value(
+        value: JsonValue,
+        path: tuple[str | int, ...],
+        label: str,
+    ) -> None:
+        if isinstance(value, dict):
+            reference = value.get("$object")
+            if isinstance(reference, str) and reference not in identifiers:
+                references.append(
+                    PrefabExternalReference(path, label, reference)
+                )
+                return
+            for key, child in value.items():
+                if key in {"id", "template_id", "type"}:
+                    continue
+                child_label = (
+                    label
+                    if key == "properties"
+                    else f"{label}.{key}"
+                )
+                visit_value(child, (*path, key), child_label)
+        elif isinstance(value, list):
+            for index, child in enumerate(value):
+                visit_value(child, (*path, index), f"{label}[{index}]")
+
+    def visit_record(
+        current: dict[str, JsonValue],
+        path: tuple[str | int, ...],
+        label: str,
+    ) -> None:
+        for key, value in current.items():
+            if key in {"id", "template_id", "type", "children", "components"}:
+                continue
+            visit_value(
+                value,
+                (*path, key),
+                label if key == "properties" else f"{label}.{key}",
+            )
+        components = current.get("components")
+        if isinstance(components, list):
+            for index, component in enumerate(components):
+                if not isinstance(component, dict):
+                    continue
+                component_type = str(component.get("type") or "Component")
+                component_label = component_type.rsplit(".", 1)[-1]
+                visit_value(
+                    cast(JsonValue, component),
+                    (*path, "components", index),
+                    f"{label}.{component_label}",
+                )
+        children = current.get("children")
+        if isinstance(children, list):
+            for index, child in enumerate(children):
+                if not isinstance(child, dict):
+                    continue
+                child_label = str(
+                    child.get("name") or child.get("id") or f"Child {index + 1}"
+                )
+                visit_record(
+                    cast(dict[str, JsonValue], child),
+                    (*path, "children", index),
+                    f"{label}.{child_label}",
+                )
+
+    root_label = str(record.get("name") or record.get("id") or "GameObject")
+    visit_record(record, (), root_label)
+    return tuple(references)
+
+
+def clear_external_object_references(
+    record: dict[str, JsonValue],
+) -> tuple[PrefabExternalReference, ...]:
+    references = external_object_references(record)
+    for reference in references:
+        _set_path_value(record, reference.path, None)
+    return references
+
+
+def copy_external_object_reference_overrides(
+    source: dict[str, JsonValue],
+    target: dict[str, JsonValue],
+) -> tuple[PrefabExternalReference, ...]:
+    references = external_object_references(source)
+    for reference in references:
+        _set_path_value(
+            target,
+            reference.path,
+            deepcopy(_path_value(source, reference.path)),
+        )
+    return references
 
 
 def refresh_prefab_record(
@@ -323,9 +428,8 @@ def _validate_template(
             )
 
 
-def _validate_object_references(record: dict[str, JsonValue]) -> None:
+def _object_identifiers(record: dict[str, JsonValue]) -> set[str]:
     identifiers: set[str] = set()
-    references: set[str] = set()
 
     def collect(current: JsonValue) -> None:
         if isinstance(current, dict):
@@ -336,9 +440,6 @@ def _validate_object_references(record: dict[str, JsonValue]) -> None:
                 and isinstance(current.get("children"), list)
             ):
                 identifiers.add(identifier)
-            reference = current.get("$object")
-            if isinstance(reference, str):
-                references.add(reference)
             for value in current.values():
                 collect(value)
         elif isinstance(current, list):
@@ -346,6 +447,48 @@ def _validate_object_references(record: dict[str, JsonValue]) -> None:
                 collect(value)
 
     collect(record)
+    return identifiers
+
+
+def _path_value(
+    record: dict[str, JsonValue],
+    path: tuple[str | int, ...],
+) -> JsonValue:
+    current: JsonValue = record
+    for part in path:
+        if isinstance(part, str) and isinstance(current, dict):
+            current = current[part]
+        elif isinstance(part, int) and isinstance(current, list):
+            current = current[part]
+        else:
+            raise SceneFormatError("prefab reference path is invalid")
+    return current
+
+
+def _set_path_value(
+    record: dict[str, JsonValue],
+    path: tuple[str | int, ...],
+    value: JsonValue,
+) -> None:
+    if not path:
+        raise SceneFormatError("prefab reference path is empty")
+    parent = _path_value(record, path[:-1])
+    key = path[-1]
+    if isinstance(key, str) and isinstance(parent, dict):
+        parent[key] = value
+        return
+    if isinstance(key, int) and isinstance(parent, list):
+        parent[key] = value
+        return
+    raise SceneFormatError("prefab reference path is invalid")
+
+
+def _validate_object_references(record: dict[str, JsonValue]) -> None:
+    identifiers = _object_identifiers(record)
+    references = {
+        reference.target
+        for reference in external_object_references(record)
+    }
     external = references - identifiers
     if external:
         names = ", ".join(sorted(external))

@@ -6,18 +6,39 @@ Install the [editor extra](installation.md), then start in a new game folder:
 g-editor --assets .
 ```
 
-The Assets panel's root determines how resource paths resolve. Opening a scene
-without an explicit root uses its containing folder by default:
+The Assets panel's root determines how resource paths resolve. Resource
+references are stored relative to the project root, so scenes can move between
+project folders without rewriting their internal paths. Opening a scene
+discovers the nearest `g.project.json` at or above it and uses that project
+folder automatically:
 
 ```bash
-g-editor level.scene.json
+g-editor levels/labyrinth/level.scene.json
 ```
 
-For scenes in a subfolder of a project, pass the intended project asset root:
+For a standalone scene outside a project, its containing folder remains the
+default asset root. Use `--assets` only to override discovery explicitly:
 
 ```bash
-g-editor scenes/level.scene.json --assets .
+g-editor external/level.scene.json --assets .
 ```
+
+Launching without a scene opens the project's configured
+`export.startup_scene` when present:
+
+```bash
+cd my-game
+g-editor
+```
+
+You can also pass the project directory directly:
+
+```bash
+g-editor my-game
+```
+
+If the project has no startup scene, the editor opens a new unsaved scene
+instead.
 
 ## Author a scene
 

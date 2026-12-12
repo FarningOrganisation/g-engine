@@ -11,6 +11,7 @@ from unittest.mock import ANY, Mock, PropertyMock, call, patch
 import pyglet
 from pyglet.window import key, mouse
 from g import (
+    Collider,
     ColorTileSet,
     Checkbox,
     Dropdown,
@@ -19,6 +20,7 @@ from g import (
     Panel,
     ProgressBar,
     ProjectConfig,
+    ProjectExportConfig,
     Script,
     Slider,
     SpriteAnimator,
@@ -193,25 +195,132 @@ class ImGuiEditorTests(unittest.TestCase):
         finally:
             os.chdir(original)
 
+    def test_run_editor_uses_project_root_for_nested_scene(self) -> None:
+        original = Path.cwd()
+        try:
+            with TemporaryDirectory() as directory:
+                root = Path(directory).resolve()
+                ProjectConfig.create(root).write()
+                scene = root / "levels" / "labyrinth" / "level.scene.json"
+                scene.parent.mkdir(parents=True)
+                scene.write_text("{}", encoding="utf-8")
+                with (
+                    patch(
+                        "g_editor.application.ImGuiEditor"
+                    ) as editor_type,
+                    patch("g_editor.splash.EditorSplash"),
+                    patch("g_editor.application.sys.platform", "darwin"),
+                ):
+                    editor_type.return_value.run.return_value = 0
+
+                    self.assertEqual(run_editor(scene), 0)
+
+                self.assertEqual(Path.cwd().resolve(), root)
+                editor_type.assert_called_once_with(
+                    scene,
+                    root,
+                    (),
+                    start_hidden=True,
+                    preferences=ANY,
+                    preferences_path=(
+                        Path.home() / ".g-editor" / "settings.json"
+                    ),
+                )
+        finally:
+            os.chdir(original)
+
+    def test_run_editor_opens_project_startup_scene_by_default(self) -> None:
+        original = Path.cwd()
+        try:
+            with TemporaryDirectory() as directory:
+                root = Path(directory).resolve()
+                scene = root / "scenes" / "main.scene.json"
+                scene.parent.mkdir()
+                scene.write_text("{}", encoding="utf-8")
+                ProjectConfig.create(root).with_export(
+                    ProjectExportConfig(
+                        startup_scene="scenes/main.scene.json",
+                    )
+                ).write()
+                with (
+                    patch(
+                        "g_editor.application.ImGuiEditor"
+                    ) as editor_type,
+                    patch("g_editor.splash.EditorSplash"),
+                    patch("g_editor.application.sys.platform", "darwin"),
+                ):
+                    editor_type.return_value.run.return_value = 0
+
+                    self.assertEqual(run_editor(root), 0)
+
+                editor_type.assert_called_once_with(
+                    scene,
+                    root,
+                    (),
+                    start_hidden=True,
+                    preferences=ANY,
+                    preferences_path=(
+                        Path.home() / ".g-editor" / "settings.json"
+                    ),
+                )
+        finally:
+            os.chdir(original)
+
+    def test_run_editor_uses_unsaved_scene_without_project_startup(
+        self,
+    ) -> None:
+        original = Path.cwd()
+        try:
+            with TemporaryDirectory() as directory:
+                root = Path(directory).resolve()
+                ProjectConfig.create(root).write()
+                with (
+                    patch(
+                        "g_editor.application.ImGuiEditor"
+                    ) as editor_type,
+                    patch("g_editor.splash.EditorSplash"),
+                    patch("g_editor.application.sys.platform", "darwin"),
+                ):
+                    editor_type.return_value.run.return_value = 0
+
+                    self.assertEqual(run_editor(root), 0)
+
+                editor_type.assert_called_once_with(
+                    None,
+                    root,
+                    (),
+                    start_hidden=True,
+                    preferences=ANY,
+                    preferences_path=(
+                        Path.home() / ".g-editor" / "settings.json"
+                    ),
+                )
+        finally:
+            os.chdir(original)
+
     def test_startup_geometry_uses_real_resize_path(self) -> None:
         window = self.editor.window
         with (
             patch.object(window, "switch_to") as switch_to,
-            patch.object(window, "get_size", return_value=(1440, 900)),
+            patch.object(
+                window,
+                "get_framebuffer_size",
+                return_value=(2880, 1660),
+            ),
+            patch.object(
+                type(window),
+                "scale",
+                new_callable=PropertyMock,
+                return_value=2.0,
+            ),
             patch.object(window, "set_size") as set_size,
             patch.object(window.context, "update_geometry") as update_geometry,
-            patch.object(window, "dispatch_event") as dispatch_event,
         ):
             self.editor._synchronize_startup_window_geometry()
 
         switch_to.assert_called_once_with()
-        set_size.assert_called_once_with(1440, 900)
-        update_geometry.assert_called_once_with()
-        dispatch_event.assert_called_once_with(
-            "_on_internal_resize",
-            1440,
-            900,
-        )
+        set_size.assert_called_once_with(1440, 830)
+        self.assertEqual(update_geometry.call_count, 2)
 
     def test_mouse_then_arrow_navigation_has_one_selection_and_rename_target(self) -> None:
         for kind in ("object", "gui"):
@@ -4664,7 +4773,7 @@ class ImGuiEditorTests(unittest.TestCase):
             self.assertIsNotNone(runtime)
             assert runtime is not None
             self.assertIs(type(runtime), GameObject)
-            self.assertIsNone(runtime.collider)
+            self.assertIsNone(runtime.get_component(Collider))
             renderer = runtime.require_component(SpriteRenderer)
             self.assertEqual(
                 (renderer.drawable.width, renderer.drawable.height),
@@ -4996,6 +5105,51 @@ class ImGuiEditorTests(unittest.TestCase):
                         self.editor.on_draw()
                     self.assertIn(call(f"{label} tooltip"), tooltips.call_args_list)
             self.assertIsNone(self.editor.state.error)
+        finally:
+            scene_types.unregister_module(Behavior.__module__)
+
+    def test_missing_required_field_uses_shared_error_presentation(
+        self,
+    ) -> None:
+        from g import Script, fields
+        from g_editor.panels.inspector import _REQUIRED_FIELD_MESSAGE
+
+        class Behavior(Script):
+            target = fields.game_object(required=True)
+
+        Behavior.__module__ = "required_field_presentation_test"
+        name = "required_field_presentation_test.Behavior"
+        scene_types.register_component(name, Behavior)
+        try:
+            self.editor.state.add_object("empty")
+            self.editor.state.add_component(name)
+            warning = icons_fontawesome_6.ICON_FA_TRIANGLE_EXCLAMATION
+            with (
+                patch.object(
+                    self.editor,
+                    "_scene_reference_widget",
+                    return_value=(False, None),
+                ) as reference_widget,
+                patch(
+                    "g_editor.panels.inspector.imgui.push_style_color",
+                    wraps=imgui.push_style_color,
+                ) as push_color,
+            ):
+                self.editor.on_draw()
+
+            label = reference_widget.call_args.args[0]
+            self.assertIn("Target *", label)
+            self.assertIn(warning, label)
+            self.assertTrue(
+                any(
+                    call.args[0] == imgui.Col_.border
+                    for call in push_color.call_args_list
+                )
+            )
+            self.assertEqual(
+                _REQUIRED_FIELD_MESSAGE,
+                "Required field is not assigned",
+            )
         finally:
             scene_types.unregister_module(Behavior.__module__)
 
@@ -6140,8 +6294,9 @@ class ImGuiEditorTests(unittest.TestCase):
                 self.editor._selected_asset_directory = original_directory
 
     def test_scene_asset_load_uses_document_open_workflow(self) -> None:
+        asset_root = self.editor.state.asset_root
         with TemporaryDirectory(
-            dir=self.editor.state.asset_root
+            dir=asset_root
         ) as directory:
             scene_path = Path(directory) / "Level.scene.json"
             self.editor._selected_asset_directory = Path(directory)
@@ -6154,6 +6309,7 @@ class ImGuiEditorTests(unittest.TestCase):
                 self.editor.state.status,
                 "Opened Level.scene.json",
             )
+            self.assertEqual(self.editor.state.asset_root, asset_root)
 
     def test_scene_asset_load_prompts_before_discarding_changes(
         self,
@@ -6421,8 +6577,67 @@ class ImGuiEditorTests(unittest.TestCase):
             ),
         ):
             self.assertTrue(
-                self.editor._asset_folder_double_clicked()
+                self.editor._asset_row_double_clicked()
             )
+
+    def test_scene_file_double_click_does_not_require_selectable_click(
+        self,
+    ) -> None:
+        path = self.editor.state.asset_root / "Level.scene.json"
+        item_minimum = Mock(x=1.0, y=2.0)
+        item_maximum = Mock(x=3.0, y=4.0)
+        with (
+            patch("g_editor.panels.assets.imgui.begin_disabled"),
+            patch(
+                "g_editor.panels.assets.imgui.selectable",
+                return_value=(False, False),
+            ),
+            patch(
+                "g_editor.panels.assets.imgui.is_item_hovered",
+                return_value=True,
+            ),
+            patch(
+                "g_editor.panels.assets.imgui.is_mouse_clicked",
+                return_value=True,
+            ),
+            patch(
+                "g_editor.panels.assets.imgui.get_mouse_clicked_count",
+                return_value=2,
+            ),
+            patch(
+                "g_editor.panels.assets.imgui.get_item_rect_min",
+                return_value=item_minimum,
+            ),
+            patch(
+                "g_editor.panels.assets.imgui.get_item_rect_max",
+                return_value=item_maximum,
+            ),
+            patch("g_editor.panels.assets.imgui.end_disabled"),
+            patch.object(self.editor, "_select_asset") as select_asset,
+            patch.object(
+                self.editor,
+                "_is_scene_asset",
+                return_value=True,
+            ),
+            patch.object(self.editor, "_open_asset") as open_asset,
+            patch.object(
+                self.editor,
+                "_is_renaming",
+                return_value=False,
+            ),
+            patch.object(self.editor, "_draw_inline_rename"),
+            patch.object(self.editor, "_draw_asset_drag_source"),
+            patch.object(self.editor, "_draw_asset_context_menu"),
+            patch.object(self.editor, "_accept_asset_file_drop"),
+        ):
+            self.editor._draw_asset_file(path)
+
+        select_asset.assert_called_once_with(
+            path,
+            additive=False,
+            range_select=False,
+        )
+        open_asset.assert_called_once_with(path)
 
     def test_tree_folder_row_uses_disclosure_arrow_without_icon(
         self,
@@ -7067,6 +7282,30 @@ class ImGuiEditorTests(unittest.TestCase):
             restored_properties = restored_renderer["properties"]
             assert isinstance(restored_properties, dict)
             self.assertEqual(restored_properties["width"], 64)
+
+    def test_prefab_creation_confirms_cleared_external_references(
+        self,
+    ) -> None:
+        source = self.editor.state.add_object("empty")
+        source["properties"] = {
+            "target": {"$object": "outside-object"}
+        }
+        destination = (
+            self.editor.state.asset_root / "Chest.prefab.json"
+        )
+        with patch.object(
+            self.editor,
+            "_write_selected_prefab",
+        ) as write_prefab:
+            self.editor._request_write_selected_prefab(destination)
+
+        write_prefab.assert_not_called()
+        pending = self.editor._pending_prefab_write
+        assert pending is not None
+        self.assertEqual(pending[0], destination)
+        self.assertEqual(len(pending[1]), 1)
+        self.assertEqual(pending[1][0].target, "outside-object")
+        self.assertEqual(self.editor._popup_to_open, "Create Prefab")
 
     def test_writing_selected_ui_view_creates_linked_prefab(self) -> None:
         with TemporaryDirectory(

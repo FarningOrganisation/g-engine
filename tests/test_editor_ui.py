@@ -1254,17 +1254,55 @@ class EditorStateTests(unittest.TestCase):
             self.assertEqual(metadata["revision"], 2)
             self.assertFalse(reopened.dirty)
 
-    def test_prefab_rejects_external_object_references(self) -> None:
+    def test_prefab_clears_external_references_from_template(self) -> None:
         record = self.state.add_object("empty")
         record["properties"] = {
             "target": {"$object": "outside-object"}
         }
 
-        with self.assertRaisesRegex(
-            SceneFormatError,
-            "outside its hierarchy",
-        ):
-            PrefabDocument.create(record)
+        prefab = PrefabDocument.create(record)
+
+        self.assertEqual(prefab.template["properties"], {"target": None})
+
+    def test_prefab_conversion_preserves_external_reference_override(
+        self,
+    ) -> None:
+        record = self.state.add_object("empty")
+        record["properties"] = {
+            "target": {"$object": "outside-object"}
+        }
+        prefab = self.state.prefab_document_for_record(record)
+
+        linked = self.state.link_selected_to_prefab(
+            prefab,
+            "Chest.prefab.json",
+        )
+
+        self.assertEqual(
+            linked["properties"],
+            {"target": {"$object": "outside-object"}},
+        )
+        metadata = linked["prefab"]
+        assert isinstance(metadata, dict)
+        base = metadata["base"]
+        assert isinstance(base, dict)
+        self.assertEqual(base["properties"], {"target": None})
+        self.assertGreater(self.state.selected_prefab_override_count(), 0)
+
+        copied = self.state.copy_selected()
+        assert copied is not None
+        kind, records = copied
+        duplicate = self.state.paste_copied(kind, records)[0]
+        self.assertEqual(
+            duplicate["properties"],
+            {"target": {"$object": "outside-object"}},
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.state.asset_root = root
+            path = prefab.write(root / "Chest.prefab.json")
+            placed = self.state.instantiate_prefab(path)
+        self.assertEqual(placed["properties"], {"target": None})
 
     def test_grid_snapping_updates_scene_data(self) -> None:
         self.state.add_object("circle")
@@ -1379,6 +1417,20 @@ class EditorStateTests(unittest.TestCase):
         captured_child = children[0]
         assert isinstance(captured_child, dict)
         self.assertTrue(captured_child["render_behind_parent"])
+
+    def test_nested_scene_discovers_project_asset_root(self) -> None:
+        from g import ProjectConfig
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            ProjectConfig.create(root).write()
+            scene = root / "levels" / "labyrinth" / "level.scene.json"
+            scene.parent.mkdir(parents=True)
+            EditorState(asset_root=root).document.write(scene)
+
+            reopened = EditorState(scene)
+
+        self.assertEqual(reopened.asset_root, root)
 
     def test_configuring_tileset_matches_grid_and_selects_first_tile(
         self,

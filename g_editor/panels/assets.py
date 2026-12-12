@@ -36,7 +36,12 @@ from ..panel_support import (
     IMAGE_SUFFIXES as _IMAGE_SUFFIXES,
     AssetPickerTarget as _AssetPickerTarget,
 )
-from ..prefab import PREFAB_SUFFIX, PrefabDocument
+from ..prefab import (
+    PREFAB_SUFFIX,
+    PrefabDocument,
+    PrefabExternalReference,
+    external_object_references,
+)
 from ..preferences import AssetBrowserMode
 from ..state import EditorSnapshot, new_scene_document
 from ..ui import (
@@ -512,7 +517,7 @@ class AssetsPanel(EditorPanel):
             selected,
             _flag(imgui.SelectableFlags_.allow_double_click),
         )
-        double_clicked = self._asset_folder_double_clicked()
+        double_clicked = self._asset_row_double_clicked()
         return (
             clicked,
             double_clicked,
@@ -521,7 +526,7 @@ class AssetsPanel(EditorPanel):
         )
 
     @staticmethod
-    def _asset_folder_double_clicked() -> bool:
+    def _asset_row_double_clicked() -> bool:
         button = _flag(imgui.MouseButton_.left)
         if not imgui.is_item_hovered() or not imgui.is_mouse_clicked(button):
             return False
@@ -620,6 +625,7 @@ class AssetsPanel(EditorPanel):
             path in self._selected_assets or path == self._selected_asset,
             _flag(imgui.SelectableFlags_.allow_double_click),
         )
+        double_clicked = self._asset_row_double_clicked()
         item_minimum = imgui.get_item_rect_min()
         item_maximum = imgui.get_item_rect_max()
         self._asset_item_rects[path] = (
@@ -628,7 +634,7 @@ class AssetsPanel(EditorPanel):
             item_maximum.x,
             item_maximum.y,
         )
-        if clicked:
+        if clicked or double_clicked:
             io = imgui.get_io()
             self._select_asset(path, additive=io.key_ctrl or io.key_super, range_select=io.key_shift)
             if picker is not None:
@@ -636,9 +642,7 @@ class AssetsPanel(EditorPanel):
                     self._assign_asset_picker(path)
                 except (ValueError, SceneFormatError) as error:
                     self.state.error = str(error)
-            elif imgui.is_mouse_double_clicked(
-                _flag(imgui.MouseButton_.left)
-            ):
+            elif double_clicked:
                 if self._is_scene_asset(path) or self._is_particle_asset(path):
                     self._open_asset(path)
                 elif (
@@ -887,12 +891,75 @@ class AssetsPanel(EditorPanel):
                     )
                 else:
                     destination = target
-                self._write_selected_prefab(destination)
+                self._request_write_selected_prefab(destination)
             except (OSError, ValueError, SceneFormatError) as error:
                 self.state.error = str(error)
             finally:
                 self._hierarchy_drag_identifier = None
         imgui.end_drag_drop_target()
+
+    def _request_write_selected_prefab(self, destination: Path) -> None:
+        record = self.state.selected_prefab_record
+        if record is None:
+            raise ValueError("select exactly one game object or UI view")
+        references = (
+            external_object_references(record)
+            if record.get("type") != "ui"
+            else ()
+        )
+        if not references:
+            self._write_selected_prefab(destination)
+            return
+        self._pending_prefab_write = (destination, references)
+        self._popup_to_open = "Create Prefab"
+
+    def _draw_prefab_external_references_modal(self) -> None:
+        opened, _ = imgui.begin_popup_modal(
+            "Create Prefab",
+            None,
+            _flag(imgui.WindowFlags_.always_auto_resize),
+        )
+        if not opened:
+            return
+        pending = self._pending_prefab_write
+        if pending is None:
+            imgui.close_current_popup()
+            imgui.end_popup()
+            return
+        destination, references = pending
+        imgui.text_wrapped(
+            "This object references scene objects outside its hierarchy. "
+            "The reusable prefab will leave these fields unassigned."
+        )
+        imgui.spacing()
+        target_names = {
+            str(record.get("id")): str(
+                record.get("name") or record.get("id") or "GameObject"
+            )
+            for record in self.state.records
+            if isinstance(record.get("id"), str)
+        }
+        for reference in references:
+            target = target_names.get(reference.target, reference.target)
+            imgui.bullet_text(f"{reference.label} -> {target}")
+        imgui.spacing()
+        imgui.text_wrapped(
+            "The current scene instance keeps these values as overrides. "
+            "New instances must assign them before entering Play mode."
+        )
+        if imgui.button("Create Prefab"):
+            try:
+                self._write_selected_prefab(destination)
+            except (OSError, ValueError, SceneFormatError) as error:
+                self.state.error = str(error)
+            else:
+                self._pending_prefab_write = None
+                imgui.close_current_popup()
+        imgui.same_line()
+        if imgui.button("Cancel"):
+            self._pending_prefab_write = None
+            imgui.close_current_popup()
+        imgui.end_popup()
 
     def _write_selected_prefab(self, destination: Path) -> Path:
         record = self.state.selected_prefab_record
@@ -2484,7 +2551,7 @@ class AssetsPanel(EditorPanel):
                 path == self._asset_picker_candidate,
                 _flag(imgui.SelectableFlags_.allow_double_click),
             )
-            double_clicked = self._asset_folder_double_clicked()
+            double_clicked = self._asset_row_double_clicked()
             if clicked:
                 self._asset_picker_candidate = path
             if double_clicked:

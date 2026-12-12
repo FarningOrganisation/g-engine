@@ -18,12 +18,27 @@ g-editor --assets .
 Open an existing scene:
 
 ```bash
-g-editor scenes/level.scene.json --assets .
+g-editor scenes/level.scene.json
 ```
 
-When no asset root is supplied, opening a scene uses its containing directory.
-Pass `--assets` when scenes live below a larger project root. Resource paths in
-scenes are stored relative to that root.
+When no asset root is supplied, the editor discovers the nearest
+`g.project.json` at or above the scene and uses that project folder. Resource
+paths in scenes are stored relative to this root, so moving or renaming a scene
+inside the project does not require rewriting its image, audio, data, prefab,
+or tileset references. Standalone scenes fall back to their containing
+directory. Pass `--assets` only to override the discovered root.
+
+When launched without a scene, the editor opens the project's
+`export.startup_scene` if configured. Projects without one open a new unsaved
+scene. An explicitly supplied scene always takes precedence over the project
+default.
+
+The positional argument also accepts a project directory, including the
+current directory:
+
+```bash
+g-editor .
+```
 
 The compatibility entry point `python -m g.editor` is also available, but new
 workflows should use `g-editor` or `python -m g_editor`.
@@ -266,6 +281,17 @@ UI layers and views contain GUI widgets rather than world objects. See the
 Particle, prefab, collider, and other specialized editors become available
 when their corresponding object, component, or asset is selected.
 
+When a GameObject is converted to a prefab, references to objects outside its
+hierarchy cannot become part of the reusable prefab template. The editor lists
+those references before creation and leaves the prefab fields unassigned. The
+GameObject already in the scene keeps its values as prefab-instance overrides;
+new prefab instances start with those fields unassigned. Duplicating a
+configured instance copies its overrides.
+
+Required fields may remain unassigned while editing and saving a scene. The
+Inspector marks them with a red border and warning icon. They must be assigned
+before entering Play mode or exporting the project.
+
 ## Edit and Play modes
 
 **Play** starts scripts, physics, timers, animation, input, and scene behavior
@@ -292,6 +318,7 @@ status and Console, including:
 - Invalid project scripts and unsupported serialized object, component, or GUI
   types
 - Broken object references and invalid prefab or scene formats
+- Required fields that have not been assigned
 - Invalid startup scenes, display settings, export metadata, and
   platform-specific application names
 - Absolute asset paths or paths that leave the project root

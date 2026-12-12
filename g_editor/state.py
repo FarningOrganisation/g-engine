@@ -20,6 +20,7 @@ from g.persistence import (
     SceneFormatError,
     scene_types,
 )
+from g.project import ProjectConfig
 from g.components import (
     Collider,
     Script,
@@ -49,6 +50,7 @@ SCENE_RESOLUTION_PRESETS = (
 from .prefab import (
     PREFAB_SUFFIX,
     PrefabDocument,
+    copy_external_object_reference_overrides,
     instantiate_prefab_record,
     prefab_override_count,
     refresh_prefab_record,
@@ -69,6 +71,22 @@ COLLECTION_TILE_GID_CAPACITY = 256
 # Component types an object may carry several of (e.g. compound colliders).
 REPEATABLE_COMPONENT_TYPES = frozenset({"g.collider"})
 GUI_FREE_POSITION_CONTAINER_TYPES = {"panel"}
+
+
+def resolve_editor_asset_root(
+    filename: Path | None,
+    asset_root: str | Path | None,
+) -> Path:
+    if asset_root is not None:
+        return Path(asset_root).expanduser().resolve()
+    start = filename if filename is not None else Path.cwd()
+    project = ProjectConfig.discover(start)
+    if project is not None:
+        return project.asset_root.resolve()
+    if filename is not None:
+        resolved = filename.expanduser().resolve()
+        return resolved if resolved.is_dir() else resolved.parent
+    return Path.cwd().resolve()
 
 
 def _tile_flag_point(
@@ -902,7 +920,7 @@ class EditorState:
         modules: tuple[str, ...] = (),
     ) -> None:
         self.filename = filename
-        self.asset_root = (asset_root or Path.cwd()).resolve()
+        self.asset_root = resolve_editor_asset_root(filename, asset_root)
         self.modules = modules
         self.document = (
             SceneDocument.read(filename)
@@ -1427,6 +1445,8 @@ class EditorState:
                 f"to a {prefab.kind.replace('_', ' ')} prefab"
             )
         linked = instantiate_prefab_record(prefab, source)
+        if prefab.kind == "game_object":
+            copy_external_object_reference_overrides(record, linked)
         old_identifier = record.get("id")
         new_identifier = linked.get("id")
         if isinstance(old_identifier, str):
@@ -7254,7 +7274,10 @@ class EditorState:
         self._normalize_scene_settings()
         self._normalize_hierarchy_order()
         self.filename = path
-        self.asset_root = path.parent
+        try:
+            path.relative_to(self.asset_root)
+        except ValueError:
+            self.asset_root = resolve_editor_asset_root(path, None)
         self.selected_id = None
         layer = default_layer(self.document)
         identifier = layer.get("id")

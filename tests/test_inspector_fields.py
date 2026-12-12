@@ -301,6 +301,13 @@ class InspectorFieldTests(unittest.TestCase):
                     state.document,
                     asset_root=".",
                 )
+
+            SceneSerializer().restore(
+                Game(320, 180),
+                state.document,
+                asset_root=".",
+                initialize_components=False,
+            )
         finally:
             scene_types.unregister_module(RequiredTarget.__module__)
 
