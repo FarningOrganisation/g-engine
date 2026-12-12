@@ -517,6 +517,7 @@ class Scene:
         self.post_process: PostProcess | PostProcessPipeline | None = None
         self._game: Game | None = None
         self._loaded = False
+        self._disposed = False
         self._components_ready_enabled = True
         self._update_generation = 0
         self._source_document: SceneDocument | None = None
@@ -752,6 +753,8 @@ class Scene:
     def _bind(self, game: Game) -> None:
         from .tilemap import TileLayer
 
+        if self._disposed:
+            raise ValueError("disposed scene cannot be registered")
         if self._game is not None:
             if self._game is game:
                 return
@@ -831,6 +834,35 @@ class Scene:
             self.time._reset()
             self._loaded = False
 
+    def _dispose(self) -> None:
+        if self._disposed:
+            return
+        self._disposed = True
+        errors: list[Exception] = []
+        for release in (
+            self._unload,
+            self.layers._clear,
+            self.gui._delete,
+            (
+                self.post_process.delete
+                if self.post_process is not None
+                else lambda: None
+            ),
+            self._background.delete,
+        ):
+            try:
+                release()
+            except Exception as error:
+                errors.append(error)
+        self.post_process = None
+        self._collisions.clear()
+        self._collision_contacts.clear()
+        self._overlaps.clear()
+        self._tile_collisions.clear()
+        self._tile_overlaps.clear()
+        if errors:
+            raise ExceptionGroup("Scene cleanup failed", errors)
+
     def add(
         self,
         game_object: GameObjectType,
@@ -855,6 +887,7 @@ class Scene:
             raise ValueError("cannot add a deleted game object to a scene")
         if game_object.parent is not None or game_object.scene is not None:
             raise ValueError("game object already belongs to a scene")
+        game_object._ensure_declared_components()
         target = self.layers.resolve_object(layer)
         if z_index is not None:
             game_object.z_index = z_index
@@ -1551,6 +1584,9 @@ class Scene:
 class _HeadlessGUIManager:
     pauses_scene = False
 
+    def _delete(self) -> None:
+        pass
+
     def _update(self, delta_time: float) -> None:
         del delta_time
 
@@ -1794,16 +1830,14 @@ class SceneManager:
         except Exception as error:
             self._current = outgoing
             try:
-                scene._unload()
-                scene.layers._clear()
+                scene._dispose()
             except Exception as cleanup_error:
                 raise ExceptionGroup("Scene replacement and cleanup failed", [error, cleanup_error]) from error
             raise
         self._scenes[name] = scene
         try:
-            outgoing._unload()
+            outgoing._dispose()
         finally:
-            outgoing.layers._clear()
             self.game.input._reset()
 
     def restart(self) -> None:
@@ -1889,7 +1923,7 @@ class SceneManager:
         self._request_scene_action(load)
 
     def remove(self, name: str) -> Scene:
-        """Unregister and unload an inactive scene.
+        """Permanently remove an inactive scene and release its resources.
 
         Raises:
             ValueError: If ``name`` refers to the active scene.
@@ -1898,7 +1932,7 @@ class SceneManager:
         if scene is self._current:
             raise ValueError("cannot remove an active scene")
         del self._scenes[name]
-        scene._unload()
+        scene._dispose()
         return scene
 
     def switch(
@@ -1906,8 +1940,16 @@ class SceneManager:
         name: str,
         *,
         transition: Transition | None = None,
+        unload_previous: bool = False,
     ) -> Scene:
-        """Switch to a registered scene, optionally with a transition.
+        """Switch scenes, optionally transitioning and unloading the previous scene.
+
+        Args:
+            name: Registered target scene name.
+            transition: Optional visual transition.
+            unload_previous: Permanently remove the outgoing scene and release
+                its resources after the swap succeeds. During a transition,
+                cleanup occurs at the transition midpoint.
 
         Returns:
             Scene: The target scene. With a transition, it becomes current at the
@@ -1921,10 +1963,18 @@ class SceneManager:
         if target is self.current:
             raise ValueError("scene is already current")
         if transition is None:
-            return self._switch_now(target, shown=True)
+            return self._switch_now(
+                target,
+                shown=True,
+                unload_previous=unload_previous,
+            )
         self._begin_transition(
             transition,
-            lambda: self._switch_now(target, shown=False),
+            lambda: self._switch_now(
+                target,
+                shown=False,
+                unload_previous=unload_previous,
+            ),
         )
         return target
 
@@ -1940,11 +1990,25 @@ class SceneManager:
         if transition.block_input:
             self.game.input._reset()
 
-    def _switch_now(self, target: Scene, *, shown: bool) -> Scene:
+    def _switch_now(
+        self,
+        target: Scene,
+        *,
+        shown: bool,
+        unload_previous: bool = False,
+    ) -> Scene:
         outgoing = self._current
+        outgoing_name = next(
+            name
+            for name, scene in self._scenes.items()
+            if scene is outgoing
+        )
         outgoing.on_exit(target)
         self._current = target
         self._enter(target, outgoing, shown=shown)
+        if unload_previous:
+            del self._scenes[outgoing_name]
+            outgoing._dispose()
         return target
 
     def _enter(

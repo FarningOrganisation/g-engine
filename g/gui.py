@@ -4341,6 +4341,22 @@ class GUIManager:
         """Remove a widget from the default view."""
         return self.default.remove(widget)
 
+    def _delete(self) -> None:
+        for view in tuple(self._views.values()):
+            view.root._set_mounted(False)
+            if view._loaded:
+                view._dispatch_unload()
+                view._loaded = False
+        self._stack.clear()
+        self._views.clear()
+        self._menus.clear()
+        del self._default
+        self._hovered = None
+        self._focused = None
+        self._captured = None
+        self._transition = None
+        self._overlay.delete()
+
     def add_menu(
         self,
         name: str,

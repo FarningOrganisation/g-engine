@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import Mock, patch
 
-from g import FadeTransition, Game, Key, Scene, create_rect
+from g import FadeTransition, Game, Key, Scene, UIScript, create_rect
 
 
 class TrackingScene(Scene):
@@ -124,7 +124,19 @@ class SceneTests(unittest.TestCase):
         self.assertIn("target:shown", self.events)
 
     def test_scene_can_be_unloaded_after_it_becomes_inactive(self) -> None:
+        gui_events: list[str] = []
+
+        class TrackingUIScript(UIScript):
+            def on_unload(self) -> None:
+                gui_events.append("unload")
+
         self.game.scenes.switch("play")
+        self.play.gui.default.add_script(TrackingUIScript())
+        rect = self.play.add(
+            create_rect(10, 20, 5, 5, (255, 255, 255))
+        )
+        post_process = Mock()
+        self.play.post_process = post_process
         self.game.scenes.switch("default")
         timer = self.play.time.after(1, Mock())
 
@@ -134,6 +146,58 @@ class SceneTests(unittest.TestCase):
         self.assertIn("play:unload", self.events)
         self.assertTrue(timer.cancelled)
         self.assertEqual(self.play.time.elapsed, 0)
+        self.assertTrue(rect.is_deleted)
+        self.assertEqual(len(self.play.layers), 0)
+        self.assertEqual(gui_events, ["unload"])
+        post_process.delete.assert_called_once_with()
+        with self.assertRaisesRegex(ValueError, "unknown scene"):
+            self.game.scenes.get("play")
+        with self.assertRaisesRegex(ValueError, "disposed scene"):
+            self.game.scenes.add("play-again", removed)
+
+    def test_switch_can_unload_previous_scene_immediately(self) -> None:
+        self.game.scenes.switch("play")
+        rect = self.play.add(
+            create_rect(10, 20, 5, 5, (255, 255, 255))
+        )
+
+        self.game.scenes.switch("default", unload_previous=True)
+
+        self.assertIs(self.game.scenes.current, self.game.scenes.get("default"))
+        self.assertIn("play:unload", self.events)
+        self.assertTrue(rect.is_deleted)
+        with self.assertRaisesRegex(ValueError, "unknown scene"):
+            self.game.scenes.get("play")
+
+    def test_transition_unloads_previous_scene_at_midpoint(self) -> None:
+        self.game.scenes.switch("play")
+        target = self.game.scenes.add(
+            "target",
+            TrackingScene("target", self.events),
+        )
+        rect = self.play.add(
+            create_rect(10, 20, 5, 5, (255, 255, 255))
+        )
+        transition = FadeTransition(duration=1)
+
+        self.game.scenes.switch(
+            "target",
+            transition=transition,
+            unload_previous=True,
+        )
+        self.game._update(0.25)
+
+        self.assertIs(self.game.scenes.current, self.play)
+        self.assertIs(self.game.scenes.get("play"), self.play)
+        self.assertFalse(rect.is_deleted)
+
+        self.game._update(0.25)
+
+        self.assertIs(self.game.scenes.current, target)
+        self.assertTrue(rect.is_deleted)
+        self.assertIn("play:unload", self.events)
+        with self.assertRaisesRegex(ValueError, "unknown scene"):
+            self.game.scenes.get("play")
 
     def test_cannot_switch_to_current_or_overlap_transitions(self) -> None:
         with self.assertRaisesRegex(ValueError, "already current"):
